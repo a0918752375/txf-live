@@ -1,0 +1,2552 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台指即時看盤室 CHART WORKBENCH</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    :root {
+      --bg-app: #0a0d12;
+      --bg-header: #10151f;
+      --bg-panel: #0f141e;
+      --bg-toolbar: #131926;
+      --bg-chart: #0b0e14;
+      --bg-input: #171f2e;
+      --bg-hover: #1d2738;
+      --border: #222c3e;
+      --border-strong: #334155;
+      --text-main: #e2e8f0;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #facc15;
+      --up: #ef4444;
+      --down-candle: #f1f5f9;
+      --down-text: #22c55e;
+      --grid: rgba(148, 163, 184, 0.09);
+      --watermark: rgba(148, 163, 184, 0.06);
+    }
+
+    body.light-theme {
+      --bg-panel: #f8fafc;
+      --bg-toolbar: #f1f5f9;
+      --bg-chart: #ffffff;
+      --bg-input: #ffffff;
+      --bg-hover: #e2e8f0;
+      --border: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #64748b;
+      --down-candle: #18181b;
+      --down-text: #16a34a;
+      --grid: rgba(15, 23, 42, 0.08);
+      --watermark: rgba(15, 23, 42, 0.05);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: var(--bg-app);
+      color: var(--text-main);
+      user-select: none;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    body.light-theme ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+
+    .app-header {
+      background: #10151f;
+      color: #e2e8f0;
+      border-bottom: 1px solid #222c3e;
+    }
+
+    .ticker-bar {
+      background: var(--bg-toolbar);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .data-window {
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+    }
+
+    .draw-toolbar {
+      background: var(--bg-toolbar);
+      border-right: 1px solid var(--border);
+    }
+
+    .pane-wrapper {
+      background: var(--bg-chart);
+      border: 1px solid var(--border);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .pane-wrapper.active-pane {
+      border: 1.5px solid var(--accent);
+      box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.25);
+    }
+
+    .pane-toolbar {
+      background: var(--bg-toolbar);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .bottom-nav {
+      background: var(--bg-toolbar);
+      border-top: 1px solid var(--border);
+    }
+
+    .status-footer {
+      background: #0d121b;
+      color: #94a3b8;
+      border-top: 1px solid #1e293b;
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid transparent;
+      transition: all 0.12s ease;
+    }
+    .btn-ghost:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+    .btn-ghost.active {
+      background: rgba(250, 204, 21, 0.14);
+      color: var(--accent);
+      border-color: rgba(250, 204, 21, 0.55);
+    }
+    body.light-theme .btn-ghost.active {
+      background: #fef9c3;
+      color: #a16207;
+      border-color: #eab308;
+    }
+
+    .btn-header {
+      background: #172030;
+      color: #cbd5e1;
+      border: 1px solid #2b3850;
+      transition: all 0.12s ease;
+    }
+    .btn-header:hover {
+      background: #233046;
+      color: #ffffff;
+    }
+
+    .draw-btn {
+      width: 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      transition: all 0.12s ease;
+      cursor: pointer;
+      position: relative;
+    }
+    .draw-btn:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+    .draw-btn.active {
+      background: rgba(250, 204, 21, 0.16);
+      border-color: rgba(250, 204, 21, 0.7);
+      color: var(--accent);
+    }
+    body.light-theme .draw-btn.active {
+      background: #fef9c3;
+      border-color: #ca8a04;
+      color: #a16207;
+    }
+
+    .resizer-v {
+      width: 5px;
+      cursor: col-resize;
+      background: transparent;
+      transition: background 0.15s;
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .resizer-v:hover, .resizer-v.dragging {
+      background: rgba(250, 204, 21, 0.5);
+    }
+
+    @keyframes flashUp {
+      0% { background-color: rgba(239, 68, 68, 0.45); }
+      100% { background-color: transparent; }
+    }
+    @keyframes flashDown {
+      0% { background-color: rgba(34, 197, 94, 0.45); }
+      100% { background-color: transparent; }
+    }
+    .flash-up { animation: flashUp 0.55s ease-out; }
+    .flash-down { animation: flashDown 0.55s ease-out; }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .live-dot { animation: pulseDot 1.6s infinite ease-in-out; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 16px;
+    }
+    .modal-card {
+      background: #131a27;
+      color: #e2e8f0;
+      border: 1px solid #2b3850;
+      border-radius: 10px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    body.light-theme .modal-card {
+      background: #ffffff;
+      color: #0f172a;
+      border-color: #cbd5e1;
+    }
+
+    .toast-box {
+      position: fixed;
+      bottom: 44px;
+      right: 16px;
+      z-index: 70;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast-item {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+
+    @media (max-width: 768px) {
+      #dataWindow { display: none; }
+      #dataWindow.mobile-open {
+        display: flex;
+        position: fixed;
+        top: 82px;
+        bottom: 30px;
+        left: 0;
+        z-index: 45;
+        width: 245px !important;
+        box-shadow: 8px 0 30px rgba(0,0,0,0.5);
+      }
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+  <!-- 1. TOP GLOBAL HEADER -->
+  <header class="app-header flex items-center justify-between px-3 h-11 shrink-0 gap-2 text-xs">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="btnToggleMobileData" class="md:hidden btn-header px-2 py-1 rounded text-[11px]" title="資料視窗">資料</button>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-[11px]">TX</span>
+        <div class="leading-tight">
+          <div class="font-bold text-slate-100 text-[13px] tracking-wide">台指即時看盤室</div>
+          <div class="text-[9px] text-amber-400/90 tracking-widest font-semibold">CHART WORKBENCH</div>
+        </div>
+      </div>
+
+      <div class="h-5 w-px bg-slate-700/80 hidden sm:block"></div>
+
+      <!-- Contract Selector -->
+      <select id="contractSelect" class="bg-[#172030] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus:border-amber-400">
+        <option value="TXF">TXF 臺股期貨連續月</option>
+        <option value="MXF">MXF 小型臺指連續月</option>
+        <option value="TMF">TMF 微型臺指連續月</option>
+      </select>
+
+      <!-- Layout Selector -->
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 hidden lg:inline">畫面配置</span>
+        <select id="layoutSelect" class="bg-[#172030] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-amber-400">
+          <option value="1">單圖</option>
+          <option value="2">上下兩圖</option>
+          <option value="3">上下三圖</option>
+          <option value="4">四宮格</option>
+        </select>
+        <span class="text-[11px] text-slate-400 hidden xl:inline">各圖可獨立切換週期、縮放、畫線與設定SMA</span>
+      </div>
+
+      <!-- Sync Checkboxes -->
+      <div class="hidden md:flex items-center gap-3 ml-1">
+        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white" title="各圖跟隨黃色主圖框選定的 K 棒時間">
+          <input id="chkTimeSync" type="checkbox" checked class="accent-amber-400 rounded" />
+          <span>時間同步</span>
+        </label>
+        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white" title="同步同商品之水平線、箱型框與圓形，箭頭維持各圖獨立">
+          <input id="chkDrawSync" type="checkbox" checked class="accent-amber-400 rounded" />
+          <span>繪圖同步</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Right Global Controls -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnLiveSettings" class="btn-header px-2.5 py-1 rounded flex items-center gap-1.5 text-[11px]">
+        <span id="hdrLiveDot" class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+        <span id="hdrLiveText">即時報價</span>
+      </button>
+      <button id="btnImportCsv" class="btn-header px-2.5 py-1 rounded flex items-center gap-1 text-[11px]">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span class="hidden sm:inline">匯入 CSV</span>
+      </button>
+      <button id="btnHelp" class="btn-header px-2.5 py-1 rounded flex items-center gap-1 text-[11px]">
+        <span class="font-bold text-amber-400">?</span>
+        <span class="hidden sm:inline">操作說明</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. LIVE QUOTE & PRODUCT INFO BAR -->
+  <section class="ticker-bar flex items-center justify-between px-3 py-1.5 shrink-0 gap-3 text-xs overflow-x-auto">
+    <div class="flex items-center gap-2.5 shrink-0">
+      <span id="tickerName" class="font-bold text-[13px]">台股指數連續月</span>
+      <span id="tickerSessionBadge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">夜盤</span>
+      <span id="tickerTfBadge" class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-700/60 text-slate-200">60分鐘圖</span>
+      <span class="text-[11px] text-slate-400">[開棒時間]</span>
+
+      <!-- Real-Time Last Price & Change -->
+      <div class="flex items-center gap-2 pl-2 border-l border-slate-700/70">
+        <span id="liveLastPrice" class="tabular text-[16px] font-bold px-1.5 py-0.5 rounded text-emerald-400">39,153</span>
+        <span id="liveChangeBadge" class="tabular text-[12px] font-semibold text-emerald-400">▼ 197 (-0.50%)</span>
+      </div>
+
+      <!-- Best Bid / Ask -->
+      <div class="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-700/70 text-[11px] tabular">
+        <span class="text-slate-400">買</span>
+        <span id="liveBid1" class="text-red-400 font-semibold">39,152</span>
+        <span id="liveBid1Vol" class="text-slate-400">(18)</span>
+        <span class="text-slate-400 ml-1">賣</span>
+        <span id="liveAsk1" class="text-emerald-400 font-semibold">39,154</span>
+        <span id="liveAsk1Vol" class="text-slate-400">(14)</span>
+      </div>
+    </div>
+
+    <!-- Active Bar OHLCV + Live Stream Controls -->
+    <div class="flex items-center gap-3 shrink-0 tabular text-[11px]">
+      <div class="hidden md:flex items-center gap-2.5">
+        <span><span class="text-slate-400">開</span> <strong id="barO" class="font-semibold">39,210</strong></span>
+        <span><span class="text-slate-400">高</span> <strong id="barH" class="font-semibold text-red-400">39,265</strong></span>
+        <span><span class="text-slate-400">低</span> <strong id="barL" class="font-semibold text-emerald-400">39,110</strong></span>
+        <span><span class="text-slate-400">收</span> <strong id="barC" class="font-semibold">39,153</strong></span>
+        <span><span class="text-slate-400">量</span> <strong id="barV" class="font-semibold">4,280</strong></span>
+      </div>
+
+      <div class="flex items-center gap-1.5 pl-2 border-l border-slate-700/70">
+        <span id="liveTimeStamp" class="text-slate-400 text-[11px]">03:29:27</span>
+        <button id="btnToggleLivePause" class="px-2 py-0.5 rounded text-[10px] font-medium border border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 transition">
+          即時中
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. MAIN WORKSPACE (DATA WINDOW + DRAW TOOLBAR + CHARTS) -->
+  <main class="flex flex-1 min-h-0 overflow-hidden relative">
+
+    <!-- 3A. Left Data Window -->
+    <aside id="dataWindow" class="data-window flex flex-col shrink-0 overflow-y-auto text-[11px]" style="width: 232px;">
+      <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between">
+        <span class="font-semibold text-[12px]">資料視窗</span>
+        <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-400">游標跟隨</span>
+      </div>
+
+      <!-- Time Info -->
+      <div class="px-3 py-2 border-b border-[var(--border)] space-y-0.5">
+        <div class="flex items-center justify-between">
+          <span id="dwDate" class="font-semibold tabular text-[12px]">2026-12-02 三</span>
+          <span id="dwTime" class="font-mono font-semibold text-amber-400">03:00</span>
+        </div>
+        <div id="dwSessionState" class="text-[10px] text-[var(--text-muted)]">夜盤 · 開棒時間 · 即時未收完</div>
+      </div>
+
+      <!-- SMA Section -->
+      <div class="px-3 py-2 border-b border-[var(--border)]">
+        <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5">移動平均線 SMA</div>
+        <div id="dwSmaList" class="space-y-1 tabular"></div>
+      </div>
+
+      <!-- OHLC Section -->
+      <div class="px-3 py-2 border-b border-[var(--border)]">
+        <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5">K 棒資訊 OHLC</div>
+        <div class="space-y-1 tabular">
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">開盤</span><span id="dwO" class="font-medium">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">最高</span><span id="dwH" class="font-medium text-red-400">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">最低</span><span id="dwL" class="font-medium text-emerald-400">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">收盤</span><span id="dwC" class="font-semibold">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">漲跌</span><span id="dwChg" class="font-medium">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">漲跌幅</span><span id="dwChgPct" class="font-medium">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">成交量</span><span id="dwVol" class="font-medium">—</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">實體占比</span><span id="dwBodyPct" class="font-medium">—</span></div>
+        </div>
+      </div>
+
+      <!-- Live 5-Level Order Book (Collapsible) -->
+      <div class="px-3 py-2 border-b border-[var(--border)]">
+        <button id="btnToggleOrderBook" class="w-full flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 hover:text-[var(--text-main)]">
+          <span>即時五檔報價</span>
+          <span id="obToggleIcon">▾</span>
+        </button>
+        <div id="dwOrderBook" class="space-y-0.5 tabular text-[10.5px]"></div>
+      </div>
+
+      <!-- Data Range -->
+      <div class="px-3 py-2 border-b border-[var(--border)] space-y-1">
+        <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">資料範圍</div>
+        <div id="dwRange" class="tabular text-[11px]">2025-10-01 ↓ 2026-12-02</div>
+        <div id="dwBarCount" class="text-[10px] text-[var(--text-muted)] tabular">640 根K棒 · 契約乘數 NT$200/點</div>
+      </div>
+
+      <!-- Bottom Status Note -->
+      <div class="mt-auto px-3 py-2.5 text-[10px] text-[var(--text-muted)] space-y-1 bg-black/10">
+        <div class="flex items-center gap-1.5">
+          <span id="dwStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+          <span id="dwStatusText">即時模擬串流（基準：期交所 39,153）</span>
+        </div>
+        <div class="text-[var(--text-dim)]">無券商帳號與下單送單功能</div>
+      </div>
+    </aside>
+
+    <!-- Draggable Resizer -->
+    <div id="dataWindowResizer" class="resizer-v hidden md:block" title="拖曳調整寬度，雙擊恢復預設"></div>
+
+    <!-- 3B. Vertical Drawing Toolbar -->
+    <aside class="draw-toolbar flex flex-col items-center py-2 px-1 gap-1.5 shrink-0 w-10">
+      <button class="draw-btn active" data-tool="select" title="游標選取 (Esc)">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-7 2-3 7z"/></svg>
+      </button>
+      <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
+      <button class="draw-btn" data-tool="resLine" title="綠色水平壓力線（點擊圖表放置，點擊線條可改價）">
+        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      </button>
+      <button class="draw-btn" data-tool="supLine" title="紅色水平支撐線（點擊圖表放置，點擊線條可改價）">
+        <svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      </button>
+      <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
+      <button class="draw-btn" data-tool="upArrow" title="紅色向上箭頭（各圖獨立）">
+        <svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4l7 9h-4.5v7h-5v-7H5l7-9z"/></svg>
+      </button>
+      <button class="draw-btn" data-tool="downArrow" title="綠色向下箭頭（各圖獨立）">
+        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20l7-9h-4.5V4h-5v7H5l7 9z"/></svg>
+      </button>
+      <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
+      <button class="draw-btn" data-tool="circle" title="紅色圓圈 / 橢圓（拖曳繪製）">
+        <svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>
+      </button>
+      <button class="draw-btn" data-tool="box" title="綠色箱型框（拖曳繪製）">
+        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+      </button>
+      <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
+      <button id="btnDeleteSelected" class="draw-btn" title="刪除選取的畫線 (Delete)">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+      <button id="btnDeleteAll" class="draw-btn text-[10px] font-bold" title="清除目前商品全部畫線">全刪</button>
+    </aside>
+
+    <!-- 3C. Central Multi-Chart Container -->
+    <section id="chartsGrid" class="flex-1 min-w-0 min-h-0 grid gap-1 p-1 bg-[var(--bg-app)]"></section>
+  </main>
+
+  <!-- 4. REPLAY MODE BAR (Hidden unless active) -->
+  <div id="replayBar" class="hidden items-center justify-between px-3 py-1.5 bg-amber-950/80 border-t border-amber-500/50 text-amber-100 text-xs shrink-0 gap-2 flex-wrap">
+    <div class="flex items-center gap-2">
+      <span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-bold text-[10px]">回放模式</span>
+      <span id="replayTimeLabel" class="font-mono font-semibold tabular">2026-12-01 22:00</span>
+      <span class="text-amber-300/90 text-[11px]">右側未來K棒已隱藏</span>
+      <span class="text-amber-200/70 text-[11px] hidden lg:inline">· 回放從選取K棒開始；可先定位日期或點選較早的K棒</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button id="btnReplayPrev" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-[11px]">◀ 上一根</button>
+      <button id="btnReplayPlay" class="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px]">▶ 播放</button>
+      <button id="btnReplayNext" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-[11px]">下一根 ▷</button>
+      <select id="replaySpeed" class="bg-slate-900 border border-amber-500/40 rounded px-1.5 py-1 text-[11px] text-amber-100">
+        <option value="2000">0.5根/秒</option>
+        <option value="1000" selected>1根/秒</option>
+        <option value="500">2根/秒</option>
+        <option value="200">5根/秒</option>
+      </select>
+      <button id="btnReplayExit" class="px-2 py-1 rounded bg-red-600/80 hover:bg-red-500 text-white text-[11px]">結束回放 ×</button>
+    </div>
+  </div>
+
+  <!-- 5. BOTTOM NAVIGATION & TIMELINE SLIDER -->
+  <section class="bottom-nav flex items-center justify-between px-3 py-1.5 gap-3 shrink-0 text-xs">
+    <!-- Jump to Date -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span class="text-[var(--text-muted)] text-[11px] hidden sm:inline">定位日期</span>
+      <input id="jumpDateInput" type="date" value="2026-12-01" class="bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus:border-amber-400" />
+      <button id="btnJumpDate" class="px-2 py-0.5 rounded bg-[var(--bg-hover)] hover:bg-amber-400/20 hover:text-amber-400 border border-[var(--border)] text-[11px]">前往</button>
+    </div>
+
+    <!-- Sparkline Timeline Slider -->
+    <div class="flex-1 flex items-center gap-1.5 min-w-0 max-w-3xl">
+      <button id="btnPanLeft" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[11px]" title="向左移動">&lt;</button>
+      <div id="timelineTrack" class="relative flex-1 h-7 rounded bg-[var(--bg-chart)] border border-[var(--border)] overflow-hidden cursor-pointer">
+        <canvas id="sparklineCanvas" class="w-full h-full block"></canvas>
+        <div id="timelineThumb" class="absolute top-0 bottom-0 bg-amber-400/20 border-x-2 border-amber-400 cursor-grab"></div>
+      </div>
+      <button id="btnPanRight" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[11px]" title="向右移動">&gt;</button>
+    </div>
+
+    <!-- Visible Bars Control -->
+    <div class="flex items-center gap-1 shrink-0 tabular">
+      <button id="btnZoomOut" class="w-6 h-6 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] font-bold" title="顯示更多根（縮小）">-</button>
+      <span id="visibleBarsLabel" class="px-1.5 text-[11px] min-w-[54px] text-center">120 根</span>
+      <button id="btnZoomIn" class="w-6 h-6 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] font-bold" title="顯示較少根（放大）">+</button>
+    </div>
+  </section>
+
+  <!-- 6. BOTTOM STATUS FOOTER -->
+  <footer class="status-footer flex items-center justify-between px-3 h-7 text-[11px] shrink-0 gap-2">
+    <div id="footerLeft" class="tabular truncate">TXFR1 · 60分K · 640 根 · 即時更新中</div>
+    <div class="hidden xl:block text-slate-400 truncate">滾輪縮放 · 拖拽平移 · 單擊選主圖 · 雙擊顯示十字線 · Esc隱藏十字線 · ← → 逐根移動</div>
+    <button id="btnDataInfo" class="text-amber-400 hover:text-amber-300 shrink-0 font-medium">資料說明 ↗</button>
+  </footer>
+
+  <!-- INLINE LINE PRICE EDITOR POPUP -->
+  <div id="linePricePopover" class="hidden fixed z-50 bg-[#131a27] text-slate-100 border border-amber-400/60 rounded-lg p-2.5 shadow-2xl text-xs w-52">
+    <div class="font-semibold mb-1.5 flex items-center justify-between">
+      <span id="linePopTitle">編輯水平線價格</span>
+      <button id="btnCloseLinePop" class="text-slate-400 hover:text-white">×</button>
+    </div>
+    <div class="flex gap-1.5">
+      <input id="linePriceInput" type="number" step="1" class="w-full bg-[#0b0e14] border border-slate-600 rounded px-2 py-1 tabular text-xs focus:outline-none focus:border-amber-400" />
+      <button id="btnSaveLinePrice" class="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-semibold shrink-0">套用</button>
+    </div>
+    <div class="mt-2 flex justify-end">
+      <button id="btnDeleteThisLine" class="text-red-400 hover:text-red-300 text-[11px]">刪除此線</button>
+    </div>
+  </div>
+
+  <!-- MODAL: SMA SETTINGS -->
+  <div id="modalSma" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-md p-4">
+      <div class="flex items-center justify-between pb-2.5 border-b border-[var(--border)]">
+        <div>
+          <h3 class="font-bold text-sm">SMA 均線設定</h3>
+          <p class="text-[11px] text-[var(--text-muted)] mt-0.5">期數以目前週期的 K 棒計算；可個別開關、修改期數、顏色與粗細</p>
+        </div>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+      <div id="smaRowsContainer" class="py-3 space-y-2 max-h-64 overflow-y-auto"></div>
+      <div class="flex items-center justify-between pt-3 border-t border-[var(--border)] gap-2">
+        <div class="flex gap-1.5">
+          <button id="btnAddSma" class="px-2.5 py-1.5 rounded text-xs border border-[var(--border)] hover:bg-[var(--bg-hover)]">+ 新增均線</button>
+          <button id="btnResetSma" class="px-2.5 py-1.5 rounded text-xs border border-[var(--border)] hover:bg-[var(--bg-hover)]">恢復預設</button>
+        </div>
+        <button id="btnApplySma" class="px-3.5 py-1.5 rounded text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold">套用設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LIVE QUOTE SETTINGS -->
+  <div id="modalLive" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-lg p-4 space-y-3">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+        <div>
+          <h3 class="font-bold text-sm">即時報價連線設定</h3>
+          <p class="text-[11px] text-[var(--text-muted)] mt-0.5">支援 Cloudflare Pages 代理（期交所 MIS）或自訂 HTTPS 報價端點</p>
+        </div>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+
+      <div class="space-y-2.5 text-xs">
+        <div>
+          <label class="block text-[var(--text-muted)] mb-1">報價資料來源模式</label>
+          <select id="liveModeSelect" class="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded px-2.5 py-1.5">
+            <option value="sim">內建即時模擬串流（以期交所最新行情 39,153 為基準）</option>
+            <option value="proxy">Cloudflare Pages 代理 (/api/quote → 期交所 MIS 即時報價)</option>
+            <option value="custom">自訂 HTTPS 即時報價 JSON API</option>
+          </select>
+        </div>
+
+        <div id="customUrlGroup" class="hidden">
+          <label class="block text-[var(--text-muted)] mb-1">自訂 HTTPS API 網址（回傳 JSON 需含 price / open / high / low / volume）</label>
+          <input id="customApiUrl" type="url" placeholder="https://your-site.pages.dev/api/quote?symbol=TXF" class="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded px-2.5 py-1.5 font-mono text-[11px]" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[var(--text-muted)] mb-1">更新頻率</label>
+            <select id="liveIntervalSelect" class="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded px-2.5 py-1.5">
+              <option value="1000" selected>每 1 秒</option>
+              <option value="2000">每 2 秒</option>
+              <option value="3000">每 3 秒</option>
+              <option value="5000">每 5 秒</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[var(--text-muted)] mb-1">盤別切換</label>
+            <select id="sessionSelect" class="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded px-2.5 py-1.5">
+              <option value="night" selected>夜盤 (15:00 - 05:00)</option>
+              <option value="day">日盤 (08:45 - 13:45)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="p-2.5 rounded bg-black/20 border border-[var(--border)] space-y-1 text-[11px]">
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">目前連線狀態</span><span id="modalLiveStatus" class="text-emerald-400 font-semibold">運作中（模擬即時串流）</span></div>
+          <div class="flex justify-between"><span class="text-[var(--text-muted)]">最後更新時間</span><span id="modalLastUpdate" class="tabular">—</span></div>
+          <div class="text-[var(--text-dim)] pt-1">提示：若您將隨附的部署套件上傳至 Cloudflare Pages，網站會自動透過內建的 <code class="text-amber-400">/api/quote</code> 代理向臺灣期貨交易所 MIS 抓取即時成交價與五檔委買賣，不受瀏覽器跨網域限制。</div>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+        <button id="btnTestLiveApi" class="px-3 py-1.5 rounded text-xs border border-[var(--border)] hover:bg-[var(--bg-hover)]">立即測試連線</button>
+        <button id="btnSaveLiveSettings" class="px-3.5 py-1.5 rounded text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold">套用並連線</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: IMPORT CSV -->
+  <div id="modalCsv" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+        <h3 class="font-bold text-sm">匯入歷史 K 線 CSV</h3>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+      <div class="text-xs space-y-2 text-[var(--text-muted)]">
+        <p>支援已整理之 OHLCV CSV 檔案（欄位如 <code class="text-amber-400">datetime,open,high,low,close,volume</code>）。資料僅存於本次瀏覽器記憶體，不會上傳至任何伺服器。</p>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" class="block w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:bg-amber-400 file:text-slate-950 file:font-semibold hover:file:bg-amber-300 cursor-pointer" />
+        <div id="csvPreviewMsg" class="text-[11px] text-emerald-400 hidden"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+        <button class="modal-close px-3 py-1.5 rounded text-xs border border-[var(--border)] hover:bg-[var(--bg-hover)]">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: HELP -->
+  <div id="modalHelp" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-lg p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+        <h3 class="font-bold text-sm">用熟悉的方式看即時與歷史 K 線</h3>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+      <ul class="space-y-1.5 text-[var(--text-muted)] list-disc pl-4 leading-relaxed">
+        <li><strong class="text-[var(--text-main)]">多圖配置</strong>：可切換單圖、上下兩圖、上下三圖、四宮格；單擊圖表可選為主圖（黃色外框）。</li>
+        <li><strong class="text-[var(--text-main)]">即時報價</strong>：頂部報價列與左側五檔即時更新，最新一根 K 棒的高低收與成交量會隨報價即時跳動。</li>
+        <li><strong class="text-[var(--text-main)]">操作與縮放</strong>：滑鼠滾輪縮放 K 棒根數、拖拽平移時間軸、雙擊鎖定／取消十字虛線、<kbd class="px-1 rounded bg-slate-700 text-slate-200">Esc</kbd> 隱藏十字線、<kbd class="px-1 rounded bg-slate-700 text-slate-200">←</kbd> <kbd class="px-1 rounded bg-slate-700 text-slate-200">→</kbd> 逐根移動。</li>
+        <li><strong class="text-[var(--text-main)]">資料視窗</strong>：滑鼠移動即時跟隨顯示 OHLCV、SMA 與實體占比；拖曳右邊界可調寬，雙擊邊界恢復預設。</li>
+        <li><strong class="text-[var(--text-main)]">畫線工具</strong>：支援綠壓力線、紅支撐線（點線可輸入精確價格）、紅上／綠下箭頭、紅圓圈、綠箱型框，按 <kbd class="px-1 rounded bg-slate-700 text-slate-200">Delete</kbd> 可刪除選取物件。</li>
+        <li><strong class="text-[var(--text-main)]">逐根回放</strong>：點選工具列「逐根回放」後可隱藏右側未來 K 棒，並以自訂倍速模擬盤中走勢。</li>
+      </ul>
+      <div class="flex justify-end pt-2 border-t border-[var(--border)]">
+        <button class="modal-close px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-bold">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: DATA INFO -->
+  <div id="modalDataInfo" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-lg p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--border)]">
+        <h3 class="font-bold text-sm">資料與時間定義</h3>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+      <div class="space-y-2 text-[var(--text-muted)] leading-relaxed">
+        <p><strong class="text-[var(--text-main)]">基準行情資料</strong>：以臺灣期貨交易所公告之臺股期貨（TXF）最新行情為錨點（2026-12-01/02 日盤收盤 39,363、夜盤 39,153，開盤 39,350、最高 39,444、最低 38,465、成交口數 45,927；近期結算價 2026/10/21 為 46,650、2026/11/18 為 40,024、2026/11/25 為 38,230）。</p>
+        <p><strong class="text-[var(--text-main)]">開棒時間定義</strong>：K 棒時間標記採「開棒時間」，日盤以 08:45 為起點，夜盤以 15:00 為起點；支援 5分、60分、日、週、月週期切換。</p>
+        <p><strong class="text-[var(--text-main)]">合約規格參考</strong>：大台 TXF 每點 NT$200（結算/維持保證金 519,000 / 538,000）、小台 MXF 每點 NT$50（129,750 / 134,500）、微台 TMF 每點 NT$10（25,950 / 26,900），最近月契約 TXFZ2026 到期日 2026-12-16。</p>
+        <p><strong class="text-[var(--text-main)]">即時報價架構</strong>：正式部署至 Cloudflare Pages 時，前端透過同源 <code class="text-amber-400">/api/quote</code> Pages Function 轉發臺灣期貨交易所 MIS API 取得即時報價；於獨立預覽環境中則自動啟用基準模擬即時串流，方便體驗所有看盤功能。</p>
+      </div>
+      <div class="flex justify-end pt-2 border-t border-[var(--border)]">
+        <button class="modal-close px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-bold">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastBox" class="toast-box"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. GROUNDED CONTRACT SPECS & DEFAULT CONFIG
+      // ============================================================
+      const CONTRACTS = {
+        TXF: { code: 'TXFR1', name: '台股指數連續月', multiplier: 200, margin: '519,000 / 538,000', basePrice: 39153, refPrice: 39350, dayClose: 39363 },
+        MXF: { code: 'MXFR1', name: '小型臺指連續月', multiplier: 50, margin: '129,750 / 134,500', basePrice: 39154, refPrice: 39350, dayClose: 39364 },
+        TMF: { code: 'TMFR1', name: '微型臺指連續月', multiplier: 10, margin: '25,950 / 26,900', basePrice: 39152, refPrice: 39350, dayClose: 39362 }
+      };
+
+      const TIMEFRAMES = [
+        { id: '5m', label: '5分', full: '5分鐘圖', minutes: 5 },
+        { id: '60m', label: '60分', full: '60分鐘圖', minutes: 60 },
+        { id: '1d', label: '日', full: '日線圖', minutes: 1440 },
+        { id: '1w', label: '週', full: '週線圖', minutes: 10080 },
+        { id: '1M', label: '月', full: '月線圖', minutes: 43200 }
+      ];
+
+      const DEFAULT_SMAS = [
+        { id: 'sma5', period: 5, color: '#f97316', width: 1.2, enabled: true },
+        { id: 'sma10', period: 10, color: '#3b82f6', width: 1.2, enabled: true },
+        { id: 'sma20', period: 20, color: '#22c55e', width: 1.2, enabled: true },
+        { id: 'sma60', period: 60, color: '#eab308', width: 1.2, enabled: true },
+        { id: 'sma240', period: 240, color: '#a855f7', width: 1.2, enabled: true }
+      ];
+
+      const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+      // ============================================================
+      // 2. DETERMINISTIC ANCHORED HISTORICAL DATA GENERATOR
+      //    Anchored to verified TAIFEX prices:
+      //    2026-10-21: 46,650 | 2026-11-18: 40,024 | 2026-11-25: 38,230
+      //    2026-12-01 Day: 39,363 | 2026-12-02 Night: 39,153 (H 39,444, L 38,465)
+      // ============================================================
+      function mulberry32(seed) {
+        return function () {
+          let t = seed += 0x6D2B79F5;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function formatDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+      function formatTime(d) {
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      }
+
+      function generateSeries(contractKey, tfId) {
+        const cfg = CONTRACTS[contractKey];
+        const offset = cfg.basePrice - 39153;
+        const rand = mulberry32(contractKey.charCodeAt(0) * 1337 + tfId.charCodeAt(0) * 97 + tfId.length * 31);
+        const bars = [];
+
+        // Target anchor waypoints (index fraction -> target price)
+        // Ending at 2026-12-02 03:00 around 39,153
+        const counts = { '5m': 480, '60m': 640, '1d': 360, '1w': 180, '1M': 72 };
+        const n = counts[tfId] || 480;
+        const stepMs = {
+          '5m': 5 * 60 * 1000,
+          '60m': 60 * 60 * 1000,
+          '1d': 24 * 60 * 60 * 1000,
+          '1w': 7 * 24 * 60 * 60 * 1000,
+          '1M': 30 * 24 * 60 * 60 * 1000
+        }[tfId];
+
+        const endTs = new Date('2026-12-02T03:00:00+08:00').getTime();
+
+        // Anchor curve shape matching verified TAIFEX trajectory
+        function anchorPrice(frac) {
+          // frac in [0, 1]
+          if (tfId === '5m') {
+            // Recent 2 days: ~39,400 -> dip to 38,520 -> bounce to 39,350 -> 39,153
+            if (frac < 0.35) return 39380 - (frac / 0.35) * 860;
+            if (frac < 0.75) return 38520 + ((frac - 0.35) / 0.40) * 850;
+            return 39370 - ((frac - 0.75) / 0.25) * 217;
+          }
+          if (tfId === '60m') {
+            // Oct peak 46,650 -> Nov 18 40,024 -> Nov 25 38,230 -> Dec 01 39,363 -> Dec 02 39,153
+            if (frac < 0.25) return 43200 + (frac / 0.25) * 3450;
+            if (frac < 0.65) return 46650 - ((frac - 0.25) / 0.40) * 6626;
+            if (frac < 0.85) return 40024 - ((frac - 0.65) / 0.20) * 1794;
+            if (frac < 0.96) return 38230 + ((frac - 0.85) / 0.11) * 1133;
+            return 39363 - ((frac - 0.96) / 0.04) * 210;
+          }
+          // 1d / 1w / 1M broader sweep ending at 39,153
+          if (frac < 0.45) return 31800 + (frac / 0.45) * 9500;
+          if (frac < 0.78) return 41300 + ((frac - 0.45) / 0.33) * 5350; // peak 46,650
+          if (frac < 0.93) return 46650 - ((frac - 0.78) / 0.15) * 8420; // dip 38,230
+          return 38230 + ((frac - 0.93) / 0.07) * 923;
+        }
+
+        const volScale = { '5m': 28, '60m': 95, '1d': 290, '1w': 620, '1M': 1150 }[tfId];
+        const baseVol = { '5m': 750, '60m': 4800, '1d': 48000, '1w': 220000, '1M': 890000 }[tfId];
+
+        let prevClose = Math.round(anchorPrice(0) + offset);
+        for (let i = 0; i < n; i++) {
+          const frac = i / Math.max(1, n - 1);
+          const ts = endTs - (n - 1 - i) * stepMs;
+          const d = new Date(ts);
+          const target = anchorPrice(frac) + offset;
+          const open = prevClose;
+          const drift = (target - open) * 0.32;
+          const noise = (rand() - 0.5) * volScale * 1.65;
+          let close = Math.round(open + drift + noise);
+          if (i === n - 1) close = cfg.basePrice;
+
+          const wickUp = Math.round(rand() * volScale * 0.75);
+          const wickDn = Math.round(rand() * volScale * 0.75);
+          const high = Math.max(open, close) + wickUp;
+          const low = Math.min(open, close) - wickDn;
+          const vol = Math.max(50, Math.round(baseVol * (0.45 + rand() * 1.25)));
+
+          const h = d.getHours();
+          const session = (h >= 8 && h < 14) ? '日盤' : '夜盤';
+
+          bars.push({
+            ts,
+            dateStr: formatDate(d),
+            weekday: WEEKDAYS[d.getDay()],
+            timeStr: (tfId === '5m' || tfId === '60m') ? formatTime(d) : '08:45',
+            session,
+            open,
+            high,
+            low,
+            close,
+            volume: vol
+          });
+          prevClose = close;
+        }
+        return bars;
+      }
+
+      // ============================================================
+      // 3. GLOBAL APPLICATION STATE
+      // ============================================================
+      const state = {
+        theme: 'dark',
+        contract: 'TXF',
+        layout: 1,
+        activePaneId: 0,
+        timeSync: true,
+        drawSync: true,
+        activeTool: 'select',
+        selectedDrawing: null, // { paneId, id }
+        orderBookOpen: true,
+        replay: {
+          active: false,
+          paneId: 0,
+          index: 0,
+          playing: false,
+          timer: null,
+          speed: 1000
+        },
+        live: {
+          mode: 'sim', // 'sim' | 'proxy' | 'custom'
+          customUrl: '',
+          intervalMs: 1000,
+          session: 'night',
+          paused: false,
+          timer: null,
+          lastPrice: 39153,
+          prevTickPrice: 39153,
+          refPrice: 39350,
+          sessionOpen: 39350,
+          sessionHigh: 39444,
+          sessionLow: 38465,
+          sessionVol: 45927,
+          bids: [],
+          asks: [],
+          lastUpdateStr: '03:29:27',
+          statusText: '即時模擬串流（基準：期交所 39,153）',
+          connectedLive: false
+        },
+        // Data cache: dataStore[contract][tfId] = bars[]
+        dataStore: {},
+        // Shared drawings per contract (for horizontal lines, boxes, circles when drawSync=true)
+        sharedDrawings: { TXF: [], MXF: [], TMF: [] },
+        // 4 Pane configs
+        panes: [
+          createPane(0, '60m'),
+          createPane(1, '5m'),
+          createPane(2, '1d'),
+          createPane(3, '1w')
+        ]
+      };
+
+      function createPane(id, tf) {
+        return {
+          id,
+          tf,
+          showSma: true,
+          showGrid: true,
+          showVol: true,
+          smas: DEFAULT_SMAS.map(s => ({ ...s })),
+          visibleCount: 120,
+          rightOffset: 0, // bars from right end
+          hoverIndex: null,
+          hoverY: null,
+          stickyCrosshair: false,
+          drawings: [], // pane-local drawings (arrows always here; others if !drawSync)
+          dragState: null
+        };
+      }
+
+      function getBars(contract, tf) {
+        if (!state.dataStore[contract]) state.dataStore[contract] = {};
+        if (!state.dataStore[contract][tf]) {
+          state.dataStore[contract][tf] = generateSeries(contract, tf);
+        }
+        return state.dataStore[contract][tf];
+      }
+
+      function getVisibleBars(pane) {
+        const all = getBars(state.contract, pane.tf);
+        if (state.replay.active && (state.replay.paneId === pane.id || state.timeSync)) {
+          const cap = Math.max(10, Math.min(all.length, state.replay.index + 1));
+          return all.slice(0, cap);
+        }
+        return all;
+      }
+
+      // Persist drawings safely
+      function saveDrawingsToStorage() {
+        try {
+          localStorage.setItem('txf_wb_shared_drawings', JSON.stringify(state.sharedDrawings));
+        } catch (e) {}
+      }
+      function loadDrawingsFromStorage() {
+        try {
+          const raw = localStorage.getItem('txf_wb_shared_drawings');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              state.sharedDrawings = Object.assign({ TXF: [], MXF: [], TMF: [] }, parsed);
+            }
+          }
+        } catch (e) {}
+      }
+
+      // ============================================================
+      // 4. TOAST & UTILITIES
+      // ============================================================
+      function showToast(msg) {
+        const box = document.getElementById('toastBox');
+        const el = document.createElement('div');
+        el.className = 'toast-item';
+        el.textContent = msg;
+        box.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s';
+          setTimeout(() => el.remove(), 260);
+        }, 2600);
+      }
+
+      function fmtNum(v, decimals = 0) {
+        if (v === null || v === undefined || Number.isNaN(v)) return '—';
+        return Number(v).toLocaleString('en-US', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        });
+      }
+
+      function computeSmaSeries(bars, period) {
+        const out = new Array(bars.length).fill(null);
+        if (period <= 0 || bars.length < period) return out;
+        let sum = 0;
+        for (let i = 0; i < bars.length; i++) {
+          sum += bars[i].close;
+          if (i >= period) sum -= bars[i - period].close;
+          if (i >= period - 1) out[i] = sum / period;
+        }
+        return out;
+      }
+
+      // ============================================================
+      // 5. LIVE QUOTE & ORDER BOOK ENGINE
+      // ============================================================
+      function buildOrderBookFromPrice(price) {
+        const bids = [];
+        const asks = [];
+        for (let i = 0; i < 5; i++) {
+          bids.push({
+            price: price - 1 - i,
+            vol: Math.max(2, Math.round(12 + ((price + i * 7) % 28) + Math.random() * 10))
+          });
+          asks.push({
+            price: price + 1 + i,
+            vol: Math.max(2, Math.round(10 + ((price + i * 11) % 26) + Math.random() * 10))
+          });
+        }
+        state.live.bids = bids;
+        state.live.asks = asks;
+      }
+
+      function applyLiveTick(price, volDelta, meta) {
+        const live = state.live;
+        live.prevTickPrice = live.lastPrice;
+        live.lastPrice = Math.round(price);
+        if (meta && typeof meta.refPrice === 'number') live.refPrice = meta.refPrice;
+        if (meta && typeof meta.open === 'number') live.sessionOpen = meta.open;
+        if (meta && typeof meta.high === 'number') live.sessionHigh = Math.max(meta.high, live.lastPrice);
+        else live.sessionHigh = Math.max(live.sessionHigh, live.lastPrice);
+        if (meta && typeof meta.low === 'number') live.sessionLow = Math.min(meta.low, live.lastPrice);
+        else live.sessionLow = Math.min(live.sessionLow, live.lastPrice);
+        if (meta && typeof meta.totalVol === 'number') live.sessionVol = meta.totalVol;
+        else live.sessionVol += Math.max(1, volDelta);
+
+        if (meta && Array.isArray(meta.bids) && meta.bids.length) {
+          live.bids = meta.bids;
+          live.asks = meta.asks;
+        } else {
+          buildOrderBookFromPrice(live.lastPrice);
+        }
+
+        const now = new Date();
+        live.lastUpdateStr = now.toTimeString().slice(0, 8);
+
+        // Update latest candle across all loaded timeframes for current contract
+        TIMEFRAMES.forEach(tf => {
+          const bars = getBars(state.contract, tf.id);
+          if (!bars.length) return;
+          const last = bars[bars.length - 1];
+          last.close = live.lastPrice;
+          if (live.lastPrice > last.high) last.high = live.lastPrice;
+          if (live.lastPrice < last.low) last.low = live.lastPrice;
+          last.volume += Math.max(1, volDelta);
+        });
+
+        updateLiveTickerUI();
+        if (!state.replay.active) {
+          renderAllPanes();
+          updateDataWindowFromActivePane();
+        }
+      }
+
+      async function pollLiveEndpoint(url, isTest = false) {
+        try {
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const price = Number(data.price ?? data.lastPrice ?? data.CLastPrice);
+          if (!Number.isFinite(price) || price <= 0) throw new Error('報價格式缺少有效 price');
+
+          state.live.connectedLive = true;
+          state.live.statusText = `已連線即時報價 (${data.source || 'TAIFEX MIS 代理'})`;
+          applyLiveTick(price, Number(data.tickVol || 3), {
+            refPrice: Number(data.refPrice || state.live.refPrice),
+            open: Number(data.open || state.live.sessionOpen),
+            high: Number(data.high || price),
+            low: Number(data.low || price),
+            totalVol: Number(data.volume || state.live.sessionVol),
+            bids: data.bids,
+            asks: data.asks
+          });
+          if (isTest) showToast('即時報價 API 連線成功！最新價：' + fmtNum(price));
+          return true;
+        } catch (err) {
+          state.live.connectedLive = false;
+          if (isTest) {
+            showToast('無法連線至該 API（已維持基準即時模擬串流）');
+          }
+          return false;
+        }
+      }
+
+      function stepSimulatedTick() {
+        if (state.live.paused) return;
+        const cfg = CONTRACTS[state.contract];
+        // Mean-reverting realistic futures tick (-6 to +6 pts, bias slightly toward basePrice)
+        const pull = (cfg.basePrice - state.live.lastPrice) * 0.04;
+        const delta = Math.round((Math.random() - 0.5) * 9 + pull);
+        const nextPrice = Math.max(1000, state.live.lastPrice + delta);
+        const volDelta = Math.round(2 + Math.random() * 14);
+        applyLiveTick(nextPrice, volDelta);
+      }
+
+      function startLiveEngine() {
+        if (state.live.timer) {
+          clearInterval(state.live.timer);
+          state.live.timer = null;
+        }
+        const runTick = async () => {
+          if (state.live.paused) return;
+          if (state.live.mode === 'proxy') {
+            const ok = await pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`);
+            if (!ok) {
+              state.live.statusText = '代理未回應 · 自動降級模擬即時串流';
+              stepSimulatedTick();
+            }
+          } else if (state.live.mode === 'custom' && state.live.customUrl.startsWith('https://')) {
+            const ok = await pollLiveEndpoint(state.live.customUrl);
+            if (!ok) {
+              state.live.statusText = '自訂 API 未回應 · 模擬即時串流中';
+              stepSimulatedTick();
+            }
+          } else {
+            state.live.statusText = `即時模擬串流（基準：期交所 ${fmtNum(CONTRACTS[state.contract].basePrice)}）`;
+            stepSimulatedTick();
+          }
+        };
+        state.live.timer = setInterval(runTick, state.live.intervalMs);
+      }
+
+      function updateLiveTickerUI() {
+        const live = state.live;
+        const chg = live.lastPrice - live.refPrice;
+        const pct = live.refPrice ? (chg / live.refPrice) * 100 : 0;
+        const isUp = chg > 0;
+        const isDown = chg < 0;
+        const colorCls = isUp ? 'text-red-400' : (isDown ? 'text-emerald-400' : 'text-slate-200');
+        const arrow = isUp ? '▲' : (isDown ? '▼' : '—');
+
+        const priceEl = document.getElementById('liveLastPrice');
+        priceEl.textContent = fmtNum(live.lastPrice);
+        priceEl.className = `tabular text-[16px] font-bold px-1.5 py-0.5 rounded ${colorCls}`;
+        if (live.lastPrice > live.prevTickPrice) {
+          priceEl.classList.remove('flash-down');
+          void priceEl.offsetWidth;
+          priceEl.classList.add('flash-up');
+        } else if (live.lastPrice < live.prevTickPrice) {
+          priceEl.classList.remove('flash-up');
+          void priceEl.offsetWidth;
+          priceEl.classList.add('flash-down');
+        }
+
+        const chgEl = document.getElementById('liveChangeBadge');
+        chgEl.textContent = `${arrow} ${Math.abs(chg)} (${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+        chgEl.className = `tabular text-[12px] font-semibold ${colorCls}`;
+
+        if (live.bids[0]) {
+          document.getElementById('liveBid1').textContent = fmtNum(live.bids[0].price);
+          document.getElementById('liveBid1Vol').textContent = `(${live.bids[0].vol})`;
+        }
+        if (live.asks[0]) {
+          document.getElementById('liveAsk1').textContent = fmtNum(live.asks[0].price);
+          document.getElementById('liveAsk1Vol').textContent = `(${live.asks[0].vol})`;
+        }
+
+        document.getElementById('liveTimeStamp').textContent = live.lastUpdateStr;
+        document.getElementById('dwStatusText').textContent = live.statusText;
+        document.getElementById('modalLastUpdate').textContent = live.lastUpdateStr;
+        document.getElementById('modalLiveStatus').textContent = live.paused ? '已暫停' : live.statusText;
+
+        const sessionBadge = document.getElementById('tickerSessionBadge');
+        sessionBadge.textContent = live.session === 'day' ? '日盤' : '夜盤';
+
+        // Render 5-level order book
+        const obEl = document.getElementById('dwOrderBook');
+        if (state.orderBookOpen && live.bids.length && live.asks.length) {
+          const maxVol = Math.max(...live.bids.map(b => b.vol), ...live.asks.map(a => a.vol), 1);
+          let html = '<div class="grid grid-cols-4 text-[9.5px] text-[var(--text-dim)] pb-0.5"><span>買量</span><span class="text-right pr-1">買價</span><span class="pl-1">賣價</span><span class="text-right">賣量</span></div>';
+          for (let i = 0; i < 5; i++) {
+            const b = live.bids[i];
+            const a = live.asks[i];
+            const bw = Math.round((b.vol / maxVol) * 100);
+            const aw = Math.round((a.vol / maxVol) * 100);
+            html += `
+              <div class="grid grid-cols-4 items-center py-0.5 relative">
+                <div class="relative"><div class="absolute inset-y-0 left-0 bg-red-500/20 rounded-r" style="width:${bw}%"></div><span class="relative z-10 text-red-400">${b.vol}</span></div>
+                <div class="text-right pr-1 font-medium text-red-400">${fmtNum(b.price)}</div>
+                <div class="pl-1 font-medium text-emerald-400">${fmtNum(a.price)}</div>
+                <div class="relative text-right"><div class="absolute inset-y-0 right-0 bg-emerald-500/20 rounded-l" style="width:${aw}%"></div><span class="relative z-10 text-emerald-400">${a.vol}</span></div>
+              </div>`;
+          }
+          obEl.innerHTML = html;
+        }
+      }
+
+      // ============================================================
+      // 6. MULTI-PANE LAYOUT BUILDER
+      // ============================================================
+      function rebuildPanesDOM() {
+        const grid = document.getElementById('chartsGrid');
+        const n = state.layout;
+        if (state.activePaneId >= n) state.activePaneId = 0;
+
+        grid.className = 'flex-1 min-w-0 min-h-0 grid gap-1 p-1 bg-[var(--bg-app)]';
+        if (n === 1) grid.style.gridTemplateColumns = '1fr', grid.style.gridTemplateRows = '1fr';
+        else if (n === 2) grid.style.gridTemplateColumns = '1fr', grid.style.gridTemplateRows = '1fr 1fr';
+        else if (n === 3) grid.style.gridTemplateColumns = '1fr', grid.style.gridTemplateRows = '1fr 1fr 1fr';
+        else grid.style.gridTemplateColumns = '1fr 1fr', grid.style.gridTemplateRows = '1fr 1fr';
+
+        grid.innerHTML = '';
+        for (let i = 0; i < n; i++) {
+          const pane = state.panes[i];
+          const wrap = document.createElement('div');
+          wrap.className = 'pane-wrapper rounded-sm' + (i === state.activePaneId ? ' active-pane' : '');
+          wrap.dataset.paneId = i;
+
+          // Pane Toolbar
+          const tb = document.createElement('div');
+          tb.className = 'pane-toolbar flex items-center justify-between px-2 py-1 gap-1.5 text-[11px] shrink-0 overflow-x-auto';
+
+          const tfGroup = document.createElement('div');
+          tfGroup.className = 'flex items-center gap-0.5 shrink-0';
+          TIMEFRAMES.forEach((tf, idx) => {
+            if (idx === 2) {
+              const sep = document.createElement('span');
+              sep.className = 'mx-1 text-[var(--border-strong)]';
+              sep.textContent = '|';
+              tfGroup.appendChild(sep);
+            }
+            const btn = document.createElement('button');
+            btn.className = 'btn-ghost px-1.5 py-0.5 rounded text-[11px] font-medium' + (pane.tf === tf.id ? ' active' : '');
+            btn.textContent = tf.label;
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              selectActivePane(i);
+              pane.tf = tf.id;
+              pane.rightOffset = 0;
+              pane.hoverIndex = null;
+              rebuildPanesDOM();
+              updateHeaderAndFooter();
+            });
+            tfGroup.appendChild(btn);
+          });
+
+          const rightGroup = document.createElement('div');
+          rightGroup.className = 'flex items-center gap-1 shrink-0';
+
+          const mkBtn = (label, active, onClick, title = '') => {
+            const b = document.createElement('button');
+            b.className = 'btn-ghost px-1.5 py-0.5 rounded text-[11px]' + (active ? ' active' : '');
+            b.textContent = label;
+            if (title) b.title = title;
+            b.addEventListener('click', (e) => {
+              e.stopPropagation();
+              selectActivePane(i);
+              onClick();
+            });
+            return b;
+          };
+
+          rightGroup.appendChild(mkBtn(state.theme === 'dark' ? '淺色模式' : '深色模式', false, toggleTheme));
+          rightGroup.appendChild(mkBtn('ƒ 均線', pane.showSma, () => { pane.showSma = !pane.showSma; rebuildPanesDOM(); }));
+          rightGroup.appendChild(mkBtn('均線設定', false, () => openSmaModal(i)));
+          rightGroup.appendChild(mkBtn('網格', pane.showGrid, () => { pane.showGrid = !pane.showGrid; rebuildPanesDOM(); }));
+          rightGroup.appendChild(mkBtn('VOL附圖', pane.showVol, () => { pane.showVol = !pane.showVol; rebuildPanesDOM(); }));
+          rightGroup.appendChild(mkBtn('逐根回放', state.replay.active && state.replay.paneId === i, () => toggleReplayMode(i)));
+
+          tb.appendChild(tfGroup);
+          tb.appendChild(rightGroup);
+          wrap.appendChild(tb);
+
+          // Canvas Container
+          const canvasWrap = document.createElement('div');
+          canvasWrap.className = 'relative flex-1 min-h-0 min-w-0 overflow-hidden';
+          const canvas = document.createElement('canvas');
+          canvas.className = 'w-full h-full block';
+          canvas.dataset.paneId = i;
+          canvasWrap.appendChild(canvas);
+          wrap.appendChild(canvasWrap);
+
+          wrap.addEventListener('mousedown', () => selectActivePane(i));
+          attachCanvasEvents(canvas, i);
+          grid.appendChild(wrap);
+        }
+
+        requestAnimationFrame(() => {
+          renderAllPanes();
+          renderSparkline();
+          updateHeaderAndFooter();
+          updateDataWindowFromActivePane();
+        });
+      }
+
+      function selectActivePane(paneId) {
+        if (state.activePaneId === paneId) return;
+        state.activePaneId = paneId;
+        document.querySelectorAll('.pane-wrapper').forEach(el => {
+          el.classList.toggle('active-pane', Number(el.dataset.paneId) === paneId);
+        });
+        updateHeaderAndFooter();
+        renderSparkline();
+        updateDataWindowFromActivePane();
+      }
+
+      // ============================================================
+      // 7. HIGH-DPI CANVAS CHART RENDERER
+      // ============================================================
+      function getPaneDrawings(pane) {
+        const list = [...pane.drawings];
+        if (state.drawSync) {
+          list.push(...(state.sharedDrawings[state.contract] || []));
+        }
+        return list;
+      }
+
+      function getPaneMetrics(pane, width, height) {
+        const padLeft = 8;
+        const padRight = 64;
+        const padTop = 26;
+        const padBottom = 22;
+        const volH = pane.showVol ? Math.max(46, Math.min(82, Math.floor(height * 0.2))) : 0;
+        const mainH = Math.max(60, height - padTop - padBottom - volH - (pane.showVol ? 6 : 0));
+        const plotW = Math.max(60, width - padLeft - padRight);
+        return { padLeft, padRight, padTop, padBottom, volH, mainH, plotW, width, height };
+      }
+
+      function getSliceBounds(pane, bars) {
+        const total = bars.length;
+        const vis = Math.max(20, Math.min(total, pane.visibleCount));
+        const maxOffset = Math.max(0, total - vis);
+        pane.rightOffset = Math.max(0, Math.min(maxOffset, pane.rightOffset));
+        const endIdx = total - pane.rightOffset;
+        const startIdx = Math.max(0, endIdx - vis);
+        return { startIdx, endIdx, vis: Math.max(1, endIdx - startIdx) };
+      }
+
+      function renderPane(paneId) {
+        const canvas = document.querySelector(`canvas[data-pane-id="${paneId}"]`);
+        if (!canvas) return;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pane = state.panes[paneId];
+        const bars = getVisibleBars(pane);
+        const m = getPaneMetrics(pane, rect.width, rect.height);
+        const isDark = state.theme === 'dark';
+
+        // Clear background
+        ctx.fillStyle = isDark ? '#0b0e14' : '#ffffff';
+        ctx.fillRect(0, 0, m.width, m.height);
+
+        if (!bars.length) return;
+
+        const { startIdx, endIdx, vis } = getSliceBounds(pane, bars);
+        const slice = bars.slice(startIdx, endIdx);
+
+        // Compute SMAs on full bars
+        const smaResults = pane.showSma
+          ? pane.smas.filter(s => s.enabled).map(s => ({ cfg: s, vals: computeSmaSeries(bars, s.period) }))
+          : [];
+
+        // Price range
+        let minP = Infinity, maxP = -Infinity, maxVol = 1;
+        let maxBarIdx = 0, minBarIdx = 0;
+        for (let i = 0; i < slice.length; i++) {
+          const b = slice[i];
+          if (b.high > maxP) { maxP = b.high; maxBarIdx = i; }
+          if (b.low < minP) { minP = b.low; minBarIdx = i; }
+          if (b.volume > maxVol) maxVol = b.volume;
+        }
+        // Include SMA values in range slightly
+        smaResults.forEach(sr => {
+          for (let i = startIdx; i < endIdx; i++) {
+            const v = sr.vals[i];
+            if (v !== null) {
+              if (v > maxP) maxP = v;
+              if (v < minP) minP = v;
+            }
+          }
+        });
+        if (maxP <= minP) { maxP += 50; minP -= 50; }
+        const padP = (maxP - minP) * 0.08;
+        const yMax = maxP + padP;
+        const yMin = minP - padP;
+
+        const stepX = m.plotW / vis;
+        const xOf = (localIdx) => m.padLeft + (localIdx + 0.5) * stepX;
+        const yOf = (price) => m.padTop + ((yMax - price) / (yMax - yMin)) * m.mainH;
+        const priceOf = (y) => yMax - ((y - m.padTop) / m.mainH) * (yMax - yMin);
+
+        // Save coordinate mappers on pane for mouse interaction
+        pane._geom = { m, startIdx, endIdx, vis, stepX, xOf, yOf, priceOf, yMin, yMax, barsLen: bars.length };
+
+        // Watermark
+        ctx.save();
+        ctx.fillStyle = isDark ? 'rgba(148,163,184,0.055)' : 'rgba(15,23,42,0.045)';
+        ctx.font = `700 ${Math.min(34, Math.max(18, Math.floor(m.plotW / 18)))}px Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${state.contract} 即時行情看盤室`, m.padLeft + m.plotW / 2, m.padTop + m.mainH / 2);
+        ctx.restore();
+
+        // Grid & Right Price Axis
+        const yTicks = 6;
+        ctx.font = '11px Inter, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let t = 0; t <= yTicks; t++) {
+          const val = yMin + ((yMax - yMin) * t) / yTicks;
+          const y = Math.round(yOf(val)) + 0.5;
+          if (pane.showGrid) {
+            ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.09)' : 'rgba(15,23,42,0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(m.padLeft, y);
+            ctx.lineTo(m.padLeft + m.plotW, y);
+            ctx.stroke();
+          }
+          ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+          ctx.fillText(Math.round(val).toLocaleString('en-US'), m.padLeft + m.plotW + 6, y);
+        }
+
+        // Vertical time grid & bottom labels
+        const xStepBars = Math.max(1, Math.ceil(95 / stepX));
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        for (let i = 0; i < slice.length; i += xStepBars) {
+          const x = Math.round(xOf(i)) + 0.5;
+          if (pane.showGrid) {
+            ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.07)' : 'rgba(15,23,42,0.06)';
+            ctx.beginPath();
+            ctx.moveTo(x, m.padTop);
+            ctx.lineTo(x, m.height - m.padBottom);
+            ctx.stroke();
+          }
+          const b = slice[i];
+          const label = (pane.tf === '5m' || pane.tf === '60m')
+            ? `${b.dateStr.slice(5)} ${b.timeStr}`
+            : b.dateStr.slice(2);
+          ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+          ctx.fillText(label, x, m.height - m.padBottom + 5);
+        }
+
+        // Axis border lines
+        ctx.strokeStyle = isDark ? '#222c3e' : '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(m.padLeft + m.plotW + 0.5, 0);
+        ctx.lineTo(m.padLeft + m.plotW + 0.5, m.height - m.padBottom);
+        ctx.moveTo(0, m.height - m.padBottom + 0.5);
+        ctx.lineTo(m.width, m.height - m.padBottom + 0.5);
+        if (pane.showVol) {
+          const sepY = m.padTop + m.mainH + 3.5;
+          ctx.moveTo(0, sepY);
+          ctx.lineTo(m.width, sepY);
+        }
+        ctx.stroke();
+
+        // Draw Candles (Taiwan Convention: Red Up, White/Black Down)
+        const candleW = Math.max(1.5, Math.min(14, stepX * 0.68));
+        const upColor = '#ef4444';
+        const downColor = isDark ? '#f1f5f9' : '#18181b';
+
+        for (let i = 0; i < slice.length; i++) {
+          const b = slice[i];
+          const x = xOf(i);
+          const isUp = b.close >= b.open;
+          const color = isUp ? upColor : downColor;
+
+          const yH = yOf(b.high);
+          const yL = yOf(b.low);
+          const yO = yOf(b.open);
+          const yC = yOf(b.close);
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(Math.round(x) + 0.5, yH);
+          ctx.lineTo(Math.round(x) + 0.5, yL);
+          ctx.stroke();
+
+          const bodyTop = Math.min(yO, yC);
+          const bodyH = Math.max(1.2, Math.abs(yC - yO));
+          ctx.fillStyle = color;
+          ctx.fillRect(x - candleW / 2, bodyTop, candleW, bodyH);
+        }
+
+        // Draw Extreme High / Low labels on visible range
+        ctx.font = '600 10.5px Inter, monospace';
+        const hx = xOf(maxBarIdx);
+        const hy = yOf(slice[maxBarIdx].high);
+        ctx.fillStyle = '#ef4444';
+        ctx.textAlign = hx > m.padLeft + m.plotW - 55 ? 'right' : 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`▼ ${fmtNum(slice[maxBarIdx].high)}`, hx + (hx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.max(m.padTop + 12, hy - 2));
+
+        const lx = xOf(minBarIdx);
+        const ly = yOf(slice[minBarIdx].low);
+        ctx.fillStyle = isDark ? '#22c55e' : '#16a34a';
+        ctx.textAlign = lx > m.padLeft + m.plotW - 55 ? 'right' : 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`▲ ${fmtNum(slice[minBarIdx].low)}`, lx + (lx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.min(m.padTop + m.mainH - 12, ly + 2));
+
+        // Draw SMA lines
+        smaResults.forEach(sr => {
+          ctx.strokeStyle = sr.cfg.color;
+          ctx.lineWidth = sr.cfg.width || 1.2;
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < slice.length; i++) {
+            const val = sr.vals[startIdx + i];
+            if (val === null) continue;
+            const x = xOf(i);
+            const y = yOf(val);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        });
+
+        // Draw VOL Subchart
+        if (pane.showVol) {
+          const volTop = m.padTop + m.mainH + 8;
+          const volBottom = m.height - m.padBottom - 2;
+          const volUsableH = Math.max(12, volBottom - volTop);
+          for (let i = 0; i < slice.length; i++) {
+            const b = slice[i];
+            const h = (b.volume / maxVol) * volUsableH;
+            const x = xOf(i);
+            ctx.fillStyle = b.close >= b.open ? 'rgba(239,68,68,0.68)' : 'rgba(34,197,94,0.62)';
+            ctx.fillRect(x - candleW / 2, volBottom - h, candleW, Math.max(1, h));
+          }
+          // Max Vol readout on right axis
+          ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+          ctx.font = '10px Inter, monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(`VOL`, m.padLeft + m.plotW + 6, volTop);
+          ctx.fillText(fmtNum(maxVol), m.padLeft + m.plotW + 6, volTop + 13);
+        }
+
+        // Draw Live Price Horizontal Line & Right Tag (when not in replay)
+        if (!state.replay.active) {
+          const lp = state.live.lastPrice;
+          const lyLive = yOf(lp);
+          if (lyLive >= m.padTop && lyLive <= m.padTop + m.mainH) {
+            const liveUp = lp >= state.live.refPrice;
+            const tagBg = liveUp ? '#ef4444' : '#16a34a';
+            ctx.save();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = tagBg;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(m.padLeft, lyLive);
+            ctx.lineTo(m.padLeft + m.plotW, lyLive);
+            ctx.stroke();
+            ctx.restore();
+
+            // Price Tag Badge on right axis
+            ctx.fillStyle = tagBg;
+            ctx.fillRect(m.padLeft + m.plotW + 1, lyLive - 9, m.padRight - 2, 18);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '700 11px Inter, monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(fmtNum(lp), m.padLeft + m.plotW + 5, lyLive);
+          }
+        }
+
+        // Draw User Drawings (Lines, Arrows, Circles, Boxes)
+        const drawings = getPaneDrawings(pane);
+        drawings.forEach(d => {
+          const isSelected = state.selectedDrawing && state.selectedDrawing.id === d.id;
+          ctx.save();
+          if (d.type === 'resLine' || d.type === 'supLine') {
+            const y = yOf(d.price);
+            if (y >= m.padTop - 10 && y <= m.padTop + m.mainH + 10) {
+              ctx.strokeStyle = d.color;
+              ctx.lineWidth = isSelected ? 2.4 : 1.5;
+              if (isSelected) ctx.setLineDash([5, 3]);
+              ctx.beginPath();
+              ctx.moveTo(m.padLeft, y);
+              ctx.lineTo(m.padLeft + m.plotW, y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              // Price pill
+              ctx.fillStyle = d.color;
+              ctx.fillRect(m.padLeft + m.plotW + 1, y - 8, m.padRight - 2, 16);
+              ctx.fillStyle = '#0f172a';
+              ctx.font = '700 10px Inter, monospace';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(fmtNum(Math.round(d.price)), m.padLeft + m.plotW + 5, y);
+            }
+          } else if (d.type === 'upArrow' || d.type === 'downArrow') {
+            const idx = bars.findIndex(b => b.ts >= d.ts);
+            if (idx >= startIdx && idx < endIdx) {
+              const x = xOf(idx - startIdx);
+              const y = yOf(d.price);
+              ctx.fillStyle = d.color;
+              ctx.strokeStyle = isSelected ? '#facc15' : '#0f172a';
+              ctx.lineWidth = isSelected ? 2 : 1;
+              ctx.beginPath();
+              if (d.type === 'upArrow') {
+                ctx.moveTo(x, y - 8);
+                ctx.lineTo(x + 7, y + 6);
+                ctx.lineTo(x - 7, y + 6);
+              } else {
+                ctx.moveTo(x, y + 8);
+                ctx.lineTo(x + 7, y - 6);
+                ctx.lineTo(x - 7, y - 6);
+              }
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
+          } else if (d.type === 'box' || d.type === 'circle') {
+            const i1 = findClosestBarIndex(bars, d.ts1);
+            const i2 = findClosestBarIndex(bars, d.ts2);
+            const x1 = xOf(i1 - startIdx);
+            const x2 = xOf(i2 - startIdx);
+            const y1 = yOf(d.p1);
+            const y2 = yOf(d.p2);
+            ctx.strokeStyle = isSelected ? '#facc15' : d.color;
+            ctx.lineWidth = isSelected ? 2.2 : 1.5;
+            ctx.fillStyle = d.type === 'box' ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+            if (d.type === 'box') {
+              const rx = Math.min(x1, x2), ry = Math.min(y1, y2);
+              const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
+              ctx.fillRect(rx, ry, rw, rh);
+              ctx.strokeRect(rx, ry, rw, rh);
+            } else {
+              const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+              const rx = Math.max(4, Math.abs(x2 - x1) / 2);
+              const ry = Math.max(4, Math.abs(y2 - y1) / 2);
+              ctx.beginPath();
+              ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        });
+
+        // Draw active drag preview for box/circle
+        if (pane.dragState && (pane.dragState.mode === 'drawBox' || pane.dragState.mode === 'drawCircle')) {
+          const ds = pane.dragState;
+          ctx.save();
+          ctx.strokeStyle = ds.mode === 'drawBox' ? '#22c55e' : '#ef4444';
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1.5;
+          if (ds.mode === 'drawBox') {
+            ctx.strokeRect(Math.min(ds.x1, ds.x2), Math.min(ds.y1, ds.y2), Math.abs(ds.x2 - ds.x1), Math.abs(ds.y2 - ds.y1));
+          } else {
+            ctx.beginPath();
+            ctx.ellipse((ds.x1 + ds.x2) / 2, (ds.y1 + ds.y2) / 2, Math.max(2, Math.abs(ds.x2 - ds.x1) / 2), Math.max(2, Math.abs(ds.y2 - ds.y1) / 2), 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Top-left SMA Legend Overlay
+        const focusIdx = pane.hoverIndex !== null && pane.hoverIndex >= 0 && pane.hoverIndex < bars.length
+          ? pane.hoverIndex
+          : bars.length - 1;
+        let lxCursor = m.padLeft + 4;
+        ctx.font = '600 11px Inter, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        smaResults.forEach(sr => {
+          const val = sr.vals[focusIdx];
+          const prevVal = focusIdx > 0 ? sr.vals[focusIdx - 1] : null;
+          const dir = (val !== null && prevVal !== null) ? (val >= prevVal ? '↑' : '↓') : '';
+          const txt = `SMA${sr.cfg.period} ${val !== null ? val.toFixed(1) + dir : '—'}`;
+          ctx.fillStyle = sr.cfg.color;
+          if (lxCursor + ctx.measureText(txt).width < m.padLeft + m.plotW - 10) {
+            ctx.fillText(txt, lxCursor, 7);
+            lxCursor += ctx.measureText(txt).width + 10;
+          }
+        });
+
+        // Bottom-left Legend ("紅漲白跌" / "紅漲黑跌")
+        const legendY = m.padTop + m.mainH - 16;
+        ctx.fillStyle = upColor;
+        ctx.fillRect(m.padLeft + 4, legendY + 2, 7, 7);
+        ctx.fillStyle = downColor;
+        ctx.fillRect(m.padLeft + 13, legendY + 2, 7, 7);
+        ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
+        ctx.font = '10.5px Inter, sans-serif';
+        ctx.fillText(isDark ? '紅漲白跌' : '紅漲黑跌', m.padLeft + 24, legendY);
+
+        // Crosshair
+        if (pane.hoverIndex !== null && pane.hoverIndex >= startIdx && pane.hoverIndex < endIdx) {
+          const cx = Math.round(xOf(pane.hoverIndex - startIdx)) + 0.5;
+          const cy = pane.hoverY !== null ? Math.round(pane.hoverY) + 0.5 : Math.round(yOf(bars[pane.hoverIndex].close)) + 0.5;
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isDark ? 'rgba(226,232,240,0.45)' : 'rgba(15,23,42,0.4)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx, m.padTop);
+          ctx.lineTo(cx, m.height - m.padBottom);
+          if (cy >= m.padTop && cy <= m.padTop + m.mainH) {
+            ctx.moveTo(m.padLeft, cy);
+            ctx.lineTo(m.padLeft + m.plotW, cy);
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Price axis crosshair label
+          if (cy >= m.padTop && cy <= m.padTop + m.mainH) {
+            const pVal = Math.round(priceOf(cy));
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(m.padLeft + m.plotW + 1, cy - 8, m.padRight - 2, 16);
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '600 10.5px Inter, monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(fmtNum(pVal), m.padLeft + m.plotW + 5, cy);
+          }
+        }
+      }
+
+      function findClosestBarIndex(bars, ts) {
+        if (!bars.length) return 0;
+        let lo = 0, hi = bars.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (bars[mid].ts < ts) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      }
+
+      function renderAllPanes() {
+        for (let i = 0; i < state.layout; i++) {
+          renderPane(i);
+        }
+      }
+
+      // ============================================================
+      // 8. CANVAS INTERACTIONS (ZOOM, PAN, CROSSHAIR, DRAWING)
+      // ============================================================
+      function attachCanvasEvents(canvas, paneId) {
+        canvas.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          selectActivePane(paneId);
+          const pane = state.panes[paneId];
+          const factor = e.deltaY > 0 ? 1.15 : 0.87;
+          pane.visibleCount = Math.max(25, Math.min(400, Math.round(pane.visibleCount * factor)));
+          renderPane(paneId);
+          renderSparkline();
+          updateHeaderAndFooter();
+        }, { passive: false });
+
+        canvas.addEventListener('dblclick', (e) => {
+          const pane = state.panes[paneId];
+          pane.stickyCrosshair = !pane.stickyCrosshair;
+          showToast(pane.stickyCrosshair ? '已鎖定十字線（按 Esc 隱藏）' : '已取消鎖定十字線');
+          renderPane(paneId);
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+          selectActivePane(paneId);
+          hideLinePopover();
+          const pane = state.panes[paneId];
+          const g = pane._geom;
+          if (!g) return;
+          const rect = canvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const bars = getVisibleBars(pane);
+          const localIdx = Math.max(0, Math.min(g.vis - 1, Math.floor((x - g.m.padLeft) / g.stepX)));
+          const barIdx = g.startIdx + localIdx;
+          const price = Math.round(g.priceOf(y));
+
+          if (state.activeTool === 'resLine' || state.activeTool === 'supLine') {
+            const drawing = {
+              id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              type: state.activeTool,
+              price,
+              color: state.activeTool === 'resLine' ? '#22c55e' : '#ef4444'
+            };
+            addDrawing(paneId, drawing, true);
+            setActiveTool('select');
+            showToast(`已繪製${drawing.type === 'resLine' ? '壓力線' : '支撐線'} @ ${fmtNum(price)}`);
+            return;
+          }
+
+          if (state.activeTool === 'upArrow' || state.activeTool === 'downArrow') {
+            const bar = bars[barIdx];
+            if (bar) {
+              const drawing = {
+                id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                type: state.activeTool,
+                ts: bar.ts,
+                price,
+                color: state.activeTool === 'upArrow' ? '#ef4444' : '#22c55e'
+              };
+              addDrawing(paneId, drawing, false); // Arrows stay per-pane
+              setActiveTool('select');
+            }
+            return;
+          }
+
+          if (state.activeTool === 'box' || state.activeTool === 'circle') {
+            pane.dragState = {
+              mode: state.activeTool === 'box' ? 'drawBox' : 'drawCircle',
+              x1: x, y1: y, x2: x, y2: y,
+              ts1: bars[barIdx]?.ts || Date.now(),
+              p1: price
+            };
+            return;
+          }
+
+          // Select tool: check if clicked on an existing horizontal line
+          const hit = hitTestDrawing(pane, x, y);
+          if (hit) {
+            state.selectedDrawing = { paneId, id: hit.id };
+            renderAllPanes();
+            if (hit.type === 'resLine' || hit.type === 'supLine') {
+              openLinePopover(hit, e.clientX, e.clientY);
+            }
+            return;
+          }
+
+          // Otherwise start panning
+          state.selectedDrawing = null;
+          pane.dragState = { mode: 'pan', startX: x, startOffset: pane.rightOffset };
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+          const pane = state.panes[paneId];
+          const g = pane._geom;
+          if (!g) return;
+          const rect = canvas.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+
+          if (pane.dragState) {
+            if (pane.dragState.mode === 'pan') {
+              const dx = x - pane.dragState.startX;
+              const deltaBars = Math.round(dx / g.stepX);
+              pane.rightOffset = pane.dragState.startOffset + deltaBars;
+              renderPane(paneId);
+              renderSparkline();
+              return;
+            } else if (pane.dragState.mode === 'drawBox' || pane.dragState.mode === 'drawCircle') {
+              pane.dragState.x2 = x;
+              pane.dragState.y2 = y;
+              renderPane(paneId);
+              return;
+            }
+          }
+
+          if (pane.stickyCrosshair) return;
+          const localIdx = Math.max(0, Math.min(g.vis - 1, Math.floor((x - g.m.padLeft) / g.stepX)));
+          const barIdx = g.startIdx + localIdx;
+          pane.hoverIndex = barIdx;
+          pane.hoverY = y;
+
+          if (state.timeSync) {
+            const bars = getVisibleBars(pane);
+            const targetTs = bars[barIdx]?.ts;
+            if (targetTs) {
+              for (let i = 0; i < state.layout; i++) {
+                if (i === paneId) continue;
+                const other = state.panes[i];
+                const oBars = getVisibleBars(other);
+                other.hoverIndex = findClosestBarIndex(oBars, targetTs);
+                other.hoverY = null;
+                renderPane(i);
+              }
+            }
+          }
+          renderPane(paneId);
+          if (paneId === state.activePaneId) updateDataWindowFromActivePane();
+        });
+
+        canvas.addEventListener('mouseup', (e) => {
+          const pane = state.panes[paneId];
+          if (!pane.dragState) return;
+          const ds = pane.dragState;
+          const g = pane._geom;
+          pane.dragState = null;
+
+          if ((ds.mode === 'drawBox' || ds.mode === 'drawCircle') && g) {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const bars = getVisibleBars(pane);
+            const localIdx = Math.max(0, Math.min(g.vis - 1, Math.floor((x - g.m.padLeft) / g.stepX)));
+            const barIdx = g.startIdx + localIdx;
+            const drawing = {
+              id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              type: ds.mode === 'drawBox' ? 'box' : 'circle',
+              ts1: ds.ts1,
+              p1: ds.p1,
+              ts2: bars[barIdx]?.ts || ds.ts1,
+              p2: Math.round(g.priceOf(y)),
+              color: ds.mode === 'drawBox' ? '#22c55e' : '#ef4444'
+            };
+            addDrawing(paneId, drawing, true);
+            setActiveTool('select');
+          }
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+          const pane = state.panes[paneId];
+          if (pane.dragState && pane.dragState.mode === 'pan') pane.dragState = null;
+          if (!pane.stickyCrosshair) {
+            pane.hoverIndex = null;
+            pane.hoverY = null;
+            renderPane(paneId);
+            if (paneId === state.activePaneId) updateDataWindowFromActivePane();
+          }
+        });
+      }
+
+      function addDrawing(paneId, drawing, syncable) {
+        if (syncable && state.drawSync) {
+          state.sharedDrawings[state.contract].push(drawing);
+          saveDrawingsToStorage();
+        } else {
+          state.panes[paneId].drawings.push(drawing);
+        }
+        state.selectedDrawing = { paneId, id: drawing.id };
+        renderAllPanes();
+      }
+
+      function hitTestDrawing(pane, x, y) {
+        const g = pane._geom;
+        if (!g) return null;
+        const all = getPaneDrawings(pane);
+        for (let i = all.length - 1; i >= 0; i--) {
+          const d = all[i];
+          if (d.type === 'resLine' || d.type === 'supLine') {
+            const ly = g.yOf(d.price);
+            if (Math.abs(y - ly) <= 6) return d;
+          } else if (d.type === 'box' || d.type === 'circle') {
+            const bars = getVisibleBars(pane);
+            const x1 = g.xOf(findClosestBarIndex(bars, d.ts1) - g.startIdx);
+            const x2 = g.xOf(findClosestBarIndex(bars, d.ts2) - g.startIdx);
+            const y1 = g.yOf(d.p1), y2 = g.yOf(d.p2);
+            if (x >= Math.min(x1, x2) - 6 && x <= Math.max(x1, x2) + 6 && y >= Math.min(y1, y2) - 6 && y <= Math.max(y1, y2) + 6) {
+              return d;
+            }
+          }
+        }
+        return null;
+      }
+
+      function deleteDrawingById(id) {
+        state.sharedDrawings[state.contract] = state.sharedDrawings[state.contract].filter(d => d.id !== id);
+        state.panes.forEach(p => { p.drawings = p.drawings.filter(d => d.id !== id); });
+        state.selectedDrawing = null;
+        saveDrawingsToStorage();
+        hideLinePopover();
+        renderAllPanes();
+      }
+
+      function openLinePopover(drawing, clientX, clientY) {
+        const pop = document.getElementById('linePricePopover');
+        document.getElementById('linePopTitle').textContent = drawing.type === 'resLine' ? '編輯壓力線價格' : '編輯支撐線價格';
+        document.getElementById('linePriceInput').value = Math.round(drawing.price);
+        pop.dataset.drawingId = drawing.id;
+        pop.style.left = Math.min(window.innerWidth - 220, Math.max(12, clientX + 10)) + 'px';
+        pop.style.top = Math.min(window.innerHeight - 120, Math.max(50, clientY - 20)) + 'px';
+        pop.classList.remove('hidden');
+      }
+
+      function hideLinePopover() {
+        document.getElementById('linePricePopover').classList.add('hidden');
+      }
+
+      // ============================================================
+      // 9. DATA WINDOW & HEADER/FOOTER SYNC
+      // ============================================================
+      function updateDataWindowFromActivePane() {
+        const pane = state.panes[state.activePaneId];
+        const bars = getVisibleBars(pane);
+        if (!bars.length) return;
+        const idx = (pane.hoverIndex !== null && pane.hoverIndex >= 0 && pane.hoverIndex < bars.length)
+          ? pane.hoverIndex
+          : bars.length - 1;
+        const b = bars[idx];
+        const prev = idx > 0 ? bars[idx - 1] : b;
+        const chg = b.close - prev.close;
+        const chgPct = prev.close ? (chg / prev.close) * 100 : 0;
+        const range = Math.max(1, b.high - b.low);
+        const bodyPct = (Math.abs(b.close - b.open) / range) * 100;
+        const isLast = idx === bars.length - 1 && !state.replay.active;
+
+        document.getElementById('dwDate').textContent = `${b.dateStr} ${b.weekday}`;
+        document.getElementById('dwTime').textContent = b.timeStr;
+        document.getElementById('dwSessionState').textContent = `${b.session} · 開棒時間 · ${isLast ? '即時未收完' : '已收棒'}`;
+
+        document.getElementById('dwO').textContent = fmtNum(b.open, 2);
+        document.getElementById('dwH').textContent = fmtNum(b.high, 2);
+        document.getElementById('dwL').textContent = fmtNum(b.low, 2);
+        document.getElementById('dwC').textContent = fmtNum(b.close, 2);
+
+        const chgCls = chg > 0 ? 'text-red-400' : (chg < 0 ? 'text-emerald-400' : '');
+        const dwChg = document.getElementById('dwChg');
+        dwChg.textContent = `${chg >= 0 ? '+' : ''}${fmtNum(chg, 2)}`;
+        dwChg.className = `font-medium ${chgCls}`;
+        const dwChgPct = document.getElementById('dwChgPct');
+        dwChgPct.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
+        dwChgPct.className = `font-medium ${chgCls}`;
+
+        document.getElementById('dwVol').textContent = fmtNum(b.volume);
+        document.getElementById('dwBodyPct').textContent = `${bodyPct.toFixed(1)}%`;
+
+        // Also update top bar active candle OHLCV
+        document.getElementById('barO').textContent = fmtNum(b.open);
+        document.getElementById('barH').textContent = fmtNum(b.high);
+        document.getElementById('barL').textContent = fmtNum(b.low);
+        document.getElementById('barC').textContent = fmtNum(b.close);
+        document.getElementById('barV').textContent = fmtNum(b.volume);
+
+        // SMA rows in Data Window
+        const smaEl = document.getElementById('dwSmaList');
+        let smaHtml = '';
+        pane.smas.forEach(s => {
+          if (!s.enabled) return;
+          const series = computeSmaSeries(bars, s.period);
+          const v = series[idx];
+          const pv = idx > 0 ? series[idx - 1] : null;
+          const arrow = (v !== null && pv !== null) ? (v >= pv ? '<span class="text-red-400">↑</span>' : '<span class="text-emerald-400">↓</span>') : '';
+          smaHtml += `<div class="flex justify-between items-center">
+            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>SMA${s.period}</span>
+            <span class="font-medium">${v !== null ? fmtNum(v, 2) + ' ' + arrow : '—'}</span>
+          </div>`;
+        });
+        smaEl.innerHTML = smaHtml || '<div class="text-[var(--text-dim)]">未啟用均線</div>';
+
+        const cfg = CONTRACTS[state.contract];
+        document.getElementById('dwRange').textContent = `${bars[0].dateStr} ↓ ${bars[bars.length - 1].dateStr}`;
+        document.getElementById('dwBarCount').textContent = `${bars.length} 根K棒 · 每點 NT$${cfg.multiplier}`;
+      }
+
+      function updateHeaderAndFooter() {
+        const cfg = CONTRACTS[state.contract];
+        const pane = state.panes[state.activePaneId];
+        const tfObj = TIMEFRAMES.find(t => t.id === pane.tf) || TIMEFRAMES[1];
+        const bars = getVisibleBars(pane);
+
+        document.getElementById('tickerName').textContent = cfg.name;
+        document.getElementById('tickerTfBadge').textContent = tfObj.full;
+        document.getElementById('visibleBarsLabel').textContent = `${pane.visibleCount} 根`;
+
+        const modeTxt = state.replay.active ? '回放中' : (state.live.paused ? '已暫停' : '即時更新中');
+        document.getElementById('footerLeft').textContent = `${cfg.code} · ${tfObj.label}K · ${bars.length} 根 · ${modeTxt}`;
+      }
+
+      // ============================================================
+      // 10. BOTTOM SPARKLINE TIMELINE SLIDER
+      // ============================================================
+      function renderSparkline() {
+        const canvas = document.getElementById('sparklineCanvas');
+        const track = document.getElementById('timelineTrack');
+        const thumb = document.getElementById('timelineThumb');
+        if (!canvas || !track) return;
+        const rect = track.getBoundingClientRect();
+        if (rect.width < 20) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pane = state.panes[state.activePaneId];
+        const bars = getVisibleBars(pane);
+        if (!bars.length) return;
+
+        let min = Infinity, max = -Infinity;
+        bars.forEach(b => { if (b.close < min) min = b.close; if (b.close > max) max = b.close; });
+        if (max <= min) { max += 10; min -= 10; }
+
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 0; i < bars.length; i++) {
+          const x = (i / Math.max(1, bars.length - 1)) * rect.width;
+          const y = rect.height - 3 - ((bars[i].close - min) / (max - min)) * (rect.height - 6);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        const { startIdx, endIdx } = getSliceBounds(pane, bars);
+        const leftPct = (startIdx / bars.length) * 100;
+        const widthPct = Math.max(4, ((endIdx - startIdx) / bars.length) * 100);
+        thumb.style.left = leftPct + '%';
+        thumb.style.width = widthPct + '%';
+      }
+
+      // ============================================================
+      // 11. REPLAY MODE
+      // ============================================================
+      function toggleReplayMode(paneId) {
+        if (state.replay.active) {
+          exitReplayMode();
+          return;
+        }
+        const pane = state.panes[paneId];
+        const all = getBars(state.contract, pane.tf);
+        const startIdx = pane.hoverIndex !== null ? pane.hoverIndex : Math.max(20, all.length - 40);
+        state.replay.active = true;
+        state.replay.paneId = paneId;
+        state.replay.index = Math.max(20, Math.min(all.length - 2, startIdx));
+        state.replay.playing = false;
+        pane.rightOffset = 0;
+
+        document.getElementById('replayBar').classList.remove('hidden');
+        document.getElementById('replayBar').classList.add('flex');
+        updateReplayUI();
+        rebuildPanesDOM();
+      }
+
+      function exitReplayMode() {
+        if (state.replay.timer) clearInterval(state.replay.timer);
+        state.replay.timer = null;
+        state.replay.active = false;
+        state.replay.playing = false;
+        document.getElementById('replayBar').classList.add('hidden');
+        document.getElementById('replayBar').classList.remove('flex');
+        rebuildPanesDOM();
+      }
+
+      function stepReplay(delta) {
+        const pane = state.panes[state.replay.paneId];
+        const all = getBars(state.contract, pane.tf);
+        state.replay.index = Math.max(20, Math.min(all.length - 1, state.replay.index + delta));
+        if (state.replay.index >= all.length - 1 && state.replay.playing) {
+          toggleReplayPlay(false);
+          showToast('已回放至最後一根 K 棒');
+        }
+        updateReplayUI();
+        renderAllPanes();
+        renderSparkline();
+        updateDataWindowFromActivePane();
+      }
+
+      function toggleReplayPlay(forceState) {
+        const next = typeof forceState === 'boolean' ? forceState : !state.replay.playing;
+        state.replay.playing = next;
+        if (state.replay.timer) { clearInterval(state.replay.timer); state.replay.timer = null; }
+        if (next) {
+          state.replay.timer = setInterval(() => stepReplay(1), state.replay.speed);
+        }
+        document.getElementById('btnReplayPlay').textContent = next ? '⏸ 暫停' : '▶ 播放';
+      }
+
+      function updateReplayUI() {
+        const pane = state.panes[state.replay.paneId];
+        const all = getBars(state.contract, pane.tf);
+        const b = all[state.replay.index];
+        if (b) {
+          document.getElementById('replayTimeLabel').textContent = `${b.dateStr} ${b.timeStr}`;
+        }
+      }
+
+      // ============================================================
+      // 12. MODALS & CONTROLS BINDING
+      // ============================================================
+      let editingSmaPaneId = 0;
+      let tempSmas = [];
+
+      function openSmaModal(paneId) {
+        editingSmaPaneId = paneId;
+        tempSmas = state.panes[paneId].smas.map(s => ({ ...s }));
+        renderSmaModalRows();
+        document.getElementById('modalSma').classList.remove('hidden');
+      }
+
+      function renderSmaModalRows() {
+        const container = document.getElementById('smaRowsContainer');
+        container.innerHTML = '';
+        tempSmas.forEach((s, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-2 text-xs';
+          row.innerHTML = `
+            <input type="checkbox" ${s.enabled ? 'checked' : ''} class="sma-en accent-amber-400" />
+            <span class="text-[var(--text-muted)] w-9">SMA</span>
+            <input type="number" min="2" max="500" value="${s.period}" class="sma-per w-16 bg-[var(--bg-input)] border border-[var(--border)] rounded px-1.5 py-1 tabular" />
+            <input type="color" value="${s.color}" class="sma-col w-7 h-7 bg-transparent border-0 cursor-pointer" />
+            <input type="number" min="0.5" max="4" step="0.2" value="${s.width}" class="sma-wid w-16 bg-[var(--bg-input)] border border-[var(--border)] rounded px-1.5 py-1 tabular" />
+            <span class="text-[var(--text-dim)]">px</span>
+            <button class="sma-del ml-auto px-2 py-0.5 rounded text-red-400 hover:bg-red-500/15">×</button>
+          `;
+          row.querySelector('.sma-en').addEventListener('change', e => { s.enabled = e.target.checked; });
+          row.querySelector('.sma-per').addEventListener('input', e => { s.period = Math.max(2, parseInt(e.target.value, 10) || 5); });
+          row.querySelector('.sma-col').addEventListener('input', e => { s.color = e.target.value; });
+          row.querySelector('.sma-wid').addEventListener('input', e => { s.width = Math.max(0.5, parseFloat(e.target.value) || 1.2); });
+          row.querySelector('.sma-del').addEventListener('click', () => { tempSmas.splice(idx, 1); renderSmaModalRows(); });
+          container.appendChild(row);
+        });
+      }
+
+      function toggleTheme() {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        document.body.classList.toggle('light-theme', state.theme === 'light');
+        rebuildPanesDOM();
+      }
+
+      function setActiveTool(tool) {
+        state.activeTool = tool;
+        document.querySelectorAll('.draw-btn[data-tool]').forEach(b => {
+          b.classList.toggle('active', b.dataset.tool === tool);
+        });
+      }
+
+      // Wire up all DOM listeners
+      function bindEvents() {
+        // Header selects
+        document.getElementById('contractSelect').addEventListener('change', (e) => {
+          state.contract = e.target.value;
+          const cfg = CONTRACTS[state.contract];
+          state.live.lastPrice = cfg.basePrice;
+          state.live.prevTickPrice = cfg.basePrice;
+          state.live.refPrice = cfg.refPrice;
+          buildOrderBookFromPrice(cfg.basePrice);
+          updateLiveTickerUI();
+          renderAllPanes();
+          renderSparkline();
+          updateHeaderAndFooter();
+          updateDataWindowFromActivePane();
+          showToast(`已切換商品：${cfg.name}`);
+        });
+
+        document.getElementById('layoutSelect').addEventListener('change', (e) => {
+          state.layout = parseInt(e.target.value, 10);
+          rebuildPanesDOM();
+        });
+
+        document.getElementById('chkTimeSync').addEventListener('change', (e) => { state.timeSync = e.target.checked; });
+        document.getElementById('chkDrawSync').addEventListener('change', (e) => {
+          state.drawSync = e.target.checked;
+          renderAllPanes();
+        });
+
+        document.getElementById('btnToggleMobileData').addEventListener('click', () => {
+          document.getElementById('dataWindow').classList.toggle('mobile-open');
+        });
+
+        document.getElementById('btnToggleOrderBook').addEventListener('click', () => {
+          state.orderBookOpen = !state.orderBookOpen;
+          document.getElementById('dwOrderBook').classList.toggle('hidden', !state.orderBookOpen);
+          document.getElementById('obToggleIcon').textContent = state.orderBookOpen ? '▾' : '▸';
+          if (state.orderBookOpen) updateLiveTickerUI();
+        });
+
+        // Pause / Resume live stream
+        document.getElementById('btnToggleLivePause').addEventListener('click', () => {
+          state.live.paused = !state.live.paused;
+          const btn = document.getElementById('btnToggleLivePause');
+          const dot = document.getElementById('hdrLiveDot');
+          if (state.live.paused) {
+            btn.textContent = '已暫停';
+            btn.className = 'px-2 py-0.5 rounded text-[10px] font-medium border border-slate-500/40 bg-slate-500/15 text-slate-300';
+            dot.classList.remove('live-dot', 'bg-emerald-400');
+            dot.classList.add('bg-slate-400');
+          } else {
+            btn.textContent = '即時中';
+            btn.className = 'px-2 py-0.5 rounded text-[10px] font-medium border border-emerald-500/40 bg-emerald-500/15 text-emerald-400';
+            dot.classList.add('live-dot', 'bg-emerald-400');
+            dot.classList.remove('bg-slate-400');
+          }
+          updateHeaderAndFooter();
+        });
+
+        // Drawing toolbar
+        document.querySelectorAll('.draw-btn[data-tool]').forEach(btn => {
+          btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
+        });
+        document.getElementById('btnDeleteSelected').addEventListener('click', () => {
+          if (state.selectedDrawing) deleteDrawingById(state.selectedDrawing.id);
+          else showToast('請先點選圖表上的畫線再刪除');
+        });
+        document.getElementById('btnDeleteAll').addEventListener('click', () => {
+          state.sharedDrawings[state.contract] = [];
+          state.panes.forEach(p => { p.drawings = []; });
+          state.selectedDrawing = null;
+          saveDrawingsToStorage();
+          hideLinePopover();
+          renderAllPanes();
+          showToast('已清除目前商品全部標記');
+        });
+
+        // Line price popover
+        document.getElementById('btnCloseLinePop').addEventListener('click', hideLinePopover);
+        document.getElementById('btnSaveLinePrice').addEventListener('click', () => {
+          const id = document.getElementById('linePricePopover').dataset.drawingId;
+          const val = parseFloat(document.getElementById('linePriceInput').value);
+          if (!Number.isFinite(val)) return;
+          const allLists = [state.sharedDrawings[state.contract], ...state.panes.map(p => p.drawings)];
+          allLists.forEach(list => {
+            const item = list.find(d => d.id === id);
+            if (item) item.price = val;
+          });
+          saveDrawingsToStorage();
+          hideLinePopover();
+          renderAllPanes();
+        });
+        document.getElementById('btnDeleteThisLine').addEventListener('click', () => {
+          const id = document.getElementById('linePricePopover').dataset.drawingId;
+          if (id) deleteDrawingById(id);
+        });
+
+        // Resizable Data Window
+        const resizer = document.getElementById('dataWindowResizer');
+        const dw = document.getElementById('dataWindow');
+        let resizing = false;
+        resizer.addEventListener('mousedown', () => { resizing = true; resizer.classList.add('dragging'); });
+        resizer.addEventListener('dblclick', () => { dw.style.width = '232px'; renderAllPanes(); renderSparkline(); });
+        window.addEventListener('mousemove', (e) => {
+          if (!resizing) return;
+          const w = Math.max(185, Math.min(340, e.clientX));
+          dw.style.width = w + 'px';
+          renderAllPanes();
+          renderSparkline();
+        });
+        window.addEventListener('mouseup', () => {
+          if (resizing) { resizing = false; resizer.classList.remove('dragging'); }
+        });
+
+        // Bottom nav controls
+        document.getElementById('btnJumpDate').addEventListener('click', () => {
+          const targetDate = document.getElementById('jumpDateInput').value;
+          if (!targetDate) return;
+          const pane = state.panes[state.activePaneId];
+          const bars = getVisibleBars(pane);
+          const idx = bars.findIndex(b => b.dateStr >= targetDate);
+          if (idx === -1) { showToast('該日期超出目前資料範圍'); return; }
+          pane.rightOffset = Math.max(0, bars.length - idx - Math.floor(pane.visibleCount / 2));
+          pane.hoverIndex = idx;
+          renderPane(state.activePaneId);
+          renderSparkline();
+          updateDataWindowFromActivePane();
+          showToast(`已定位至 ${bars[idx].dateStr} ${bars[idx].timeStr}`);
+        });
+
+        document.getElementById('btnPanLeft').addEventListener('click', () => {
+          const pane = state.panes[state.activePaneId];
+          pane.rightOffset += Math.max(5, Math.round(pane.visibleCount * 0.15));
+          renderPane(state.activePaneId);
+          renderSparkline();
+        });
+        document.getElementById('btnPanRight').addEventListener('click', () => {
+          const pane = state.panes[state.activePaneId];
+          pane.rightOffset = Math.max(0, pane.rightOffset - Math.max(5, Math.round(pane.visibleCount * 0.15)));
+          renderPane(state.activePaneId);
+          renderSparkline();
+        });
+        document.getElementById('btnZoomIn').addEventListener('click', () => {
+          const pane = state.panes[state.activePaneId];
+          pane.visibleCount = Math.max(25, Math.round(pane.visibleCount * 0.8));
+          renderPane(state.activePaneId);
+          renderSparkline();
+          updateHeaderAndFooter();
+        });
+        document.getElementById('btnZoomOut').addEventListener('click', () => {
+          const pane = state.panes[state.activePaneId];
+          pane.visibleCount = Math.min(400, Math.round(pane.visibleCount * 1.25));
+          renderPane(state.activePaneId);
+          renderSparkline();
+          updateHeaderAndFooter();
+        });
+
+        // Timeline track click/drag
+        const track = document.getElementById('timelineTrack');
+        let trackDragging = false;
+        const seekTimeline = (clientX) => {
+          const rect = track.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+          const pane = state.panes[state.activePaneId];
+          const bars = getVisibleBars(pane);
+          const centerIdx = Math.round(frac * bars.length);
+          pane.rightOffset = Math.max(0, bars.length - centerIdx - Math.floor(pane.visibleCount / 2));
+          renderPane(state.activePaneId);
+          renderSparkline();
+        };
+        track.addEventListener('mousedown', (e) => { trackDragging = true; seekTimeline(e.clientX); });
+        window.addEventListener('mousemove', (e) => { if (trackDragging) seekTimeline(e.clientX); });
+        window.addEventListener('mouseup', () => { trackDragging = false; });
+
+        // Replay bar controls
+        document.getElementById('btnReplayPrev').addEventListener('click', () => stepReplay(-1));
+        document.getElementById('btnReplayNext').addEventListener('click', () => stepReplay(1));
+        document.getElementById('btnReplayPlay').addEventListener('click', () => toggleReplayPlay());
+        document.getElementById('replaySpeed').addEventListener('change', (e) => {
+          state.replay.speed = parseInt(e.target.value, 10);
+          if (state.replay.playing) toggleReplayPlay(true);
+        });
+        document.getElementById('btnReplayExit').addEventListener('click', exitReplayMode);
+
+        // Modals open/close
+        document.querySelectorAll('.modal-close').forEach(btn => {
+          btn.addEventListener('click', () => btn.closest('.modal-backdrop').classList.add('hidden'));
+        });
+        document.querySelectorAll('.modal-backdrop').forEach(bg => {
+          bg.addEventListener('click', (e) => { if (e.target === bg) bg.classList.add('hidden'); });
+        });
+
+        document.getElementById('btnHelp').addEventListener('click', () => document.getElementById('modalHelp').classList.remove('hidden'));
+        document.getElementById('btnDataInfo').addEventListener('click', () => document.getElementById('modalDataInfo').classList.remove('hidden'));
+        document.getElementById('btnImportCsv').addEventListener('click', () => document.getElementById('modalCsv').classList.remove('hidden'));
+        document.getElementById('btnLiveSettings').addEventListener('click', () => {
+          document.getElementById('liveModeSelect').value = state.live.mode;
+          document.getElementById('customApiUrl').value = state.live.customUrl;
+          document.getElementById('liveIntervalSelect').value = String(state.live.intervalMs);
+          document.getElementById('sessionSelect').value = state.live.session;
+          document.getElementById('customUrlGroup').classList.toggle('hidden', state.live.mode !== 'custom');
+          document.getElementById('modalLive').classList.remove('hidden');
+        });
+
+        // SMA Modal buttons
+        document.getElementById('btnAddSma').addEventListener('click', () => {
+          tempSmas.push({ id: 'sma_' + Date.now(), period: 120, color: '#ec4899', width: 1.2, enabled: true });
+          renderSmaModalRows();
+        });
+        document.getElementById('btnResetSma').addEventListener('click', () => {
+          tempSmas = DEFAULT_SMAS.map(s => ({ ...s }));
+          renderSmaModalRows();
+        });
+        document.getElementById('btnApplySma').addEventListener('click', () => {
+          state.panes[editingSmaPaneId].smas = tempSmas.map(s => ({ ...s }));
+          document.getElementById('modalSma').classList.add('hidden');
+          renderPane(editingSmaPaneId);
+          updateDataWindowFromActivePane();
+          showToast('已套用 SMA 均線設定');
+        });
+
+        // Live Quote Modal buttons
+        document.getElementById('liveModeSelect').addEventListener('change', (e) => {
+          document.getElementById('customUrlGroup').classList.toggle('hidden', e.target.value !== 'custom');
+        });
+        document.getElementById('btnTestLiveApi').addEventListener('click', async () => {
+          const mode = document.getElementById('liveModeSelect').value;
+          if (mode === 'sim') {
+            stepSimulatedTick();
+            showToast('基準模擬即時串流運作正常！');
+          } else if (mode === 'proxy') {
+            await pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`, true);
+          } else {
+            const u = document.getElementById('customApiUrl').value.trim();
+            if (!u.startsWith('https://')) { showToast('請輸入有效的 https:// API 網址'); return; }
+            await pollLiveEndpoint(u, true);
+          }
+        });
+        document.getElementById('btnSaveLiveSettings').addEventListener('click', () => {
+          state.live.mode = document.getElementById('liveModeSelect').value;
+          state.live.customUrl = document.getElementById('customApiUrl').value.trim();
+          state.live.intervalMs = parseInt(document.getElementById('liveIntervalSelect').value, 10) || 1000;
+          state.live.session = document.getElementById('sessionSelect').value;
+          document.getElementById('modalLive').classList.add('hidden');
+          startLiveEngine();
+          updateLiveTickerUI();
+          showToast('已更新即時報價設定');
+        });
+
+        // CSV Import
+        document.getElementById('csvFileInput').addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const lines = String(reader.result).trim().split(/\r?\n/);
+            const parsed = [];
+            for (let i = 1; i < lines.length; i++) {
+              const cols = lines[i].split(',').map(c => c.trim());
+              if (cols.length < 5) continue;
+              const dt = new Date(cols[0].replace(/\//g, '-'));
+              const o = parseFloat(cols[1]), h = parseFloat(cols[2]), l = parseFloat(cols[3]), c = parseFloat(cols[4]);
+              const v = parseFloat(cols[5] || '1000');
+              if (!Number.isFinite(o) || !Number.isFinite(c)) continue;
+              const validDate = !Number.isNaN(dt.getTime()) ? dt : new Date();
+              parsed.push({
+                ts: validDate.getTime(),
+                dateStr: formatDate(validDate),
+                weekday: WEEKDAYS[validDate.getDay()],
+                timeStr: formatTime(validDate),
+                session: (validDate.getHours() >= 8 && validDate.getHours() < 14) ? '日盤' : '夜盤',
+                open: o, high: h, low: l, close: c, volume: Number.isFinite(v) ? v : 1000
+              });
+            }
+            if (parsed.length < 5) {
+              showToast('CSV 有效資料不足（需至少 5 列 OHLC）');
+              return;
+            }
+            const activePane = state.panes[state.activePaneId];
+            if (!state.dataStore[state.contract]) state.dataStore[state.contract] = {};
+            state.dataStore[state.contract][activePane.tf] = parsed;
+            activePane.rightOffset = 0;
+            activePane.hoverIndex = null;
+            const msg = document.getElementById('csvPreviewMsg');
+            msg.textContent = `已匯入 ${parsed.length} 根 K 棒至目前週期（${activePane.tf}）`;
+            msg.classList.remove('hidden');
+            renderAllPanes();
+            renderSparkline();
+            updateHeaderAndFooter();
+            updateDataWindowFromActivePane();
+            showToast(`已成功匯入 ${parsed.length} 根 K 棒`);
+          };
+          reader.readAsText(file);
+        });
+
+        // Keyboard shortcuts
+        window.addEventListener('keydown', (e) => {
+          if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+          if (e.key === 'Escape') {
+            setActiveTool('select');
+            hideLinePopover();
+            state.panes.forEach(p => { p.stickyCrosshair = false; p.hoverIndex = null; p.hoverY = null; });
+            renderAllPanes();
+          } else if (e.key === 'Delete' || e.key === 'Backspace') {
+            if (state.selectedDrawing) deleteDrawingById(state.selectedDrawing.id);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            const pane = state.panes[state.activePaneId];
+            const bars = getVisibleBars(pane);
+            const cur = pane.hoverIndex !== null ? pane.hoverIndex : bars.length - 1;
+            const next = Math.max(0, Math.min(bars.length - 1, cur + (e.key === 'ArrowLeft' ? -1 : 1)));
+            pane.hoverIndex = next;
+            pane.stickyCrosshair = true;
+            renderPane(state.activePaneId);
+            updateDataWindowFromActivePane();
+          }
+        });
+
+        window.addEventListener('resize', () => {
+          renderAllPanes();
+          renderSparkline();
+        });
+      }
+
+      // ============================================================
+      // 13. BOOTSTRAP
+      // ============================================================
+      function init() {
+        loadDrawingsFromStorage();
+        buildOrderBookFromPrice(state.live.lastPrice);
+        bindEvents();
+        rebuildPanesDOM();
+        updateLiveTickerUI();
+
+        // Auto-detect Cloudflare Pages /api/quote when hosted on real http/https origin
+        if (window.location.protocol === 'https:' && !window.location.hostname.includes('googleusercontent')) {
+          pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`).then(ok => {
+            if (ok) state.live.mode = 'proxy';
+            startLiveEngine();
+          });
+        } else {
+          startLiveEngine();
+        }
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
