@@ -1061,6 +1061,25 @@
         state.live.asks = asks;
       }
 
+      function resolveQuoteTickTs(quoteTimeStr) {
+        const nowTs = Date.now();
+        const digits = String(quoteTimeStr || '').replace(/\D/g, '');
+        if (digits.length < 4) return nowTs;
+        const hh = parseInt(digits.slice(0, 2), 10);
+        const mm = parseInt(digits.slice(2, 4), 10);
+        const ss = digits.length >= 6 ? parseInt(digits.slice(4, 6), 10) : 0;
+        if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh > 23 || mm > 59) return nowTs;
+        const tw = getTaiwanParts(nowTs);
+        let cand = Date.UTC(tw.y, tw.m - 1, tw.day, hh, mm, ss) - TW_OFFSET_MS;
+        if (cand - nowTs > 6 * 3600 * 1000) cand -= 24 * 3600 * 1000;
+        else if (nowTs - cand > 18 * 3600 * 1000) cand += 24 * 3600 * 1000;
+        // 收盤整點時間 (05:00:00 / 13:45:00) 歸入最後一根 5m/60m K 棒
+        if ((hh === 5 && mm === 0 && ss === 0) || (hh === 13 && mm === 45 && ss === 0)) {
+          cand -= 1000;
+        }
+        return cand;
+      }
+
       function applyLiveTick(price, volDelta, meta) {
         const live = state.live;
         live.prevTickPrice = live.lastPrice;
@@ -1071,8 +1090,14 @@
         else live.sessionHigh = Math.max(live.sessionHigh, live.lastPrice);
         if (meta && typeof meta.low === 'number') live.sessionLow = Math.min(meta.low, live.lastPrice);
         else live.sessionLow = Math.min(live.sessionLow, live.lastPrice);
-        if (meta && typeof meta.totalVol === 'number') live.sessionVol = meta.totalVol;
-        else live.sessionVol += Math.max(1, volDelta);
+        const prevVol = live.sessionVol;
+        let volChanged = true;
+        if (meta && typeof meta.totalVol === 'number') {
+          volChanged = (meta.totalVol !== prevVol);
+          live.sessionVol = meta.totalVol;
+        } else {
+          live.sessionVol += Math.max(1, volDelta);
+        }
 
         if (meta && Array.isArray(meta.bids) && meta.bids.length) {
           live.bids = meta.bids;
@@ -1085,11 +1110,13 @@
         live.lastUpdateStr = now.toTimeString().slice(0, 8);
 
         // Update latest candle or roll over to a new K-bar across all timeframes
-        const nowTs = Date.now();
+        const tickTs = (meta && meta.quoteTime) ? resolveQuoteTickTs(meta.quoteTime) : Date.now();
+        if (meta && meta.quoteTime) live.lastQuoteTime = meta.quoteTime;
+        const addVol = (volDelta > 0 && volChanged) ? volDelta : 0;
         TIMEFRAMES.forEach(tf => {
           const bars = getBars(state.contract, tf.id);
           if (!bars.length) return;
-          const bucketTs = getBarBucketTs(nowTs, tf.id);
+          const bucketTs = getBarBucketTs(tickTs, tf.id);
           const last = bars[bars.length - 1];
           if (bucketTs > last.ts) {
             const tw = getTaiwanParts(bucketTs);
@@ -1103,13 +1130,13 @@
               high: live.lastPrice,
               low: live.lastPrice,
               close: live.lastPrice,
-              volume: Math.max(1, volDelta)
+              volume: Math.max(1, addVol)
             });
-          } else {
+          } else if (bucketTs === last.ts) {
             last.close = live.lastPrice;
             if (live.lastPrice > last.high) last.high = live.lastPrice;
             if (live.lastPrice < last.low) last.low = live.lastPrice;
-            last.volume += Math.max(1, volDelta);
+            last.volume += addVol;
           }
         });
 
@@ -1181,6 +1208,7 @@
             high: Number(data.high || price),
             low: Number(data.low || price),
             totalVol: Number(data.volume || state.live.sessionVol),
+            quoteTime: data.time || '',
             bids: data.bids,
             asks: data.asks
           });
@@ -1245,12 +1273,28 @@
           return true;
         }
         try {
-          const res = await fetch('/data/txf_5m.json', { cache: 'default' });
-          if (!res.ok) return false;
-          const payload = await res.json();
-          if (!payload || !Array.isArray(payload.bars) || payload.bars.length < 30) return false;
+          const [staticRes, liveIntraRes] = await Promise.all([
+            fetch('/data/txf_5m.json', { cache: 'default' }).catch(() => null),
+            fetch(`/api/intraday?symbol=${encodeURIComponent(contractKey)}`, { cache: 'no-store' }).catch(() => null)
+          ]);
 
-          const bars5m = payload.bars.map(r => {
+          const mergedMap = new Map();
+          if (staticRes && staticRes.ok) {
+            const payload = await staticRes.json();
+            if (payload && Array.isArray(payload.bars)) {
+              payload.bars.forEach(r => mergedMap.set(r[0], r));
+            }
+          }
+          if (liveIntraRes && liveIntraRes.ok) {
+            const intraPayload = await liveIntraRes.json();
+            if (intraPayload && Array.isArray(intraPayload.bars)) {
+              intraPayload.bars.forEach(r => mergedMap.set(r[0], r));
+            }
+          }
+          const rawBars = Array.from(mergedMap.values()).sort((a, b) => a[0] - b[0]);
+          if (rawBars.length < 30) return false;
+
+          const bars5m = rawBars.map(r => {
             const ts = r[0] * 60000;
             const tw = getTaiwanParts(ts);
             return {
@@ -1300,6 +1344,7 @@
                 high: state.live.sessionHigh,
                 low: state.live.sessionLow,
                 totalVol: state.live.sessionVol,
+                quoteTime: state.live.lastQuoteTime || '',
                 bids: state.live.bids,
                 asks: state.live.asks
               });
@@ -1379,6 +1424,7 @@
                 high: state.live.sessionHigh,
                 low: state.live.sessionLow,
                 totalVol: state.live.sessionVol,
+                quoteTime: state.live.lastQuoteTime || '',
                 bids: state.live.bids,
                 asks: state.live.asks
               });

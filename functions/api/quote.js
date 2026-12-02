@@ -61,7 +61,8 @@ export async function onRequest(context) {
 
       const json = await res.json();
       const list = json?.RtData?.QuoteList || [];
-      const c = list.find(q => q.SymbolID && !q.SymbolID.includes('/') && Number(q.CLastPrice) > 0) || list[0];
+      const futures = list.filter(q => q.SymbolID && !q.SymbolID.includes('/') && !q.SymbolID.endsWith('-S'));
+      const c = futures.find(q => Number(q.CLastPrice) > 0) || futures[0] || list[0];
       if (!c) {
         errors.push(`${host}: empty QuoteList`);
         continue;
