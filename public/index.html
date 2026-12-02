@@ -798,7 +798,7 @@
 
         // Target anchor waypoints (index fraction -> target price)
         // Ending at 2026-12-02 03:00 around 39,153
-        const counts = { '5m': 480, '60m': 640, '1d': 360, '1w': 180, '1M': 72 };
+        const counts = { '5m': 1200, '60m': 1500, '1d': 1350, '1w': 280, '1M': 72 };
         const n = counts[tfId] || 480;
         const stepMs = {
           '5m': 5 * 60 * 1000,
@@ -1111,7 +1111,7 @@
             const diff = liveP - state.live.lastPrice;
             TIMEFRAMES.forEach(tf => {
               const bars = getBars(state.contract, tf.id);
-              if (diff !== 0) {
+              if (diff !== 0 && !bars._isRealHistory) {
                 bars.forEach(b => {
                   b.open += diff; b.high += diff; b.low += diff; b.close += diff;
                 });
@@ -1119,11 +1119,28 @@
               if (bars.length) {
                 const last = bars[bars.length - 1];
                 if (tf.id === '1d' && Number.isFinite(Number(data.open)) && Number(data.open) > 0) {
-                  last.open = Math.round(Number(data.open));
-                  last.high = Math.max(last.open, Math.round(Number(data.high || liveP)), liveP);
-                  last.low = Math.min(last.open, Math.round(Number(data.low || liveP)), liveP);
-                  last.close = liveP;
-                } else {
+                  const todayStr = formatDateTW(Date.now());
+                  if (bars._isRealHistory && last.dateStr !== todayStr) {
+                    const tw = getTaiwanParts(Date.now());
+                    bars.push({
+                      ts: getBarBucketTs(Date.now(), '1d'),
+                      dateStr: todayStr,
+                      weekday: WEEKDAYS[tw.dow],
+                      timeStr: '08:45',
+                      session: '日盤',
+                      open: Math.round(Number(data.open)),
+                      high: Math.max(Math.round(Number(data.open)), Math.round(Number(data.high || liveP)), liveP),
+                      low: Math.min(Math.round(Number(data.open)), Math.round(Number(data.low || liveP)), liveP),
+                      close: liveP,
+                      volume: Math.max(1, Number(data.volume || 1))
+                    });
+                  } else {
+                    last.open = Math.round(Number(data.open));
+                    last.high = Math.max(last.open, Math.round(Number(data.high || liveP)), liveP);
+                    last.low = Math.min(last.open, Math.round(Number(data.low || liveP)), liveP);
+                    last.close = liveP;
+                  }
+                } else if (!bars._isRealHistory) {
                   last.close = liveP;
                   if (liveP > last.high) last.high = liveP;
                   if (liveP < last.low) last.low = liveP;
@@ -1164,6 +1181,82 @@
         const nextPrice = Math.max(1000, state.live.lastPrice + delta);
         const volDelta = Math.round(2 + Math.random() * 14);
         applyLiveTick(nextPrice, volDelta);
+      }
+
+      function buildAggregatedBars(dailyBars, mode) {
+        const map = new Map();
+        for (const b of dailyBars) {
+          const bucketTs = getBarBucketTs(b.ts, mode);
+          const cur = map.get(bucketTs);
+          if (!cur) {
+            const tw = getTaiwanParts(bucketTs);
+            map.set(bucketTs, {
+              ts: bucketTs,
+              dateStr: b.dateStr,
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: '08:45',
+              session: '日盤',
+              open: b.open,
+              high: b.high,
+              low: b.low,
+              close: b.close,
+              volume: b.volume
+            });
+          } else {
+            if (b.high > cur.high) cur.high = b.high;
+            if (b.low < cur.low) cur.low = b.low;
+            cur.close = b.close;
+            cur.dateStr = b.dateStr;
+            cur.volume += b.volume;
+          }
+        }
+        const out = Array.from(map.values()).sort((a, b) => a.ts - b.ts);
+        out._isRealHistory = true;
+        return out;
+      }
+
+      async function loadRealHistory(contractKey) {
+        try {
+          const res = await fetch(`/api/history?symbol=${encodeURIComponent(contractKey)}&years=6`, { cache: 'default' });
+          if (!res.ok) return false;
+          const payload = await res.json();
+          if (!payload || !Array.isArray(payload.daily) || payload.daily.length < 30) return false;
+
+          const dailyBars = payload.daily.map(r => {
+            const parts = String(r.d).split('-').map(Number);
+            const ts = Date.UTC(parts[0], parts[1] - 1, parts[2]) - TW_OFFSET_MS;
+            const tw = getTaiwanParts(ts);
+            return {
+              ts,
+              dateStr: r.d,
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: '08:45',
+              session: '日盤',
+              open: Math.round(r.o),
+              high: Math.round(r.h),
+              low: Math.round(r.l),
+              close: Math.round(r.c),
+              volume: Math.round(r.v || 0)
+            };
+          });
+          dailyBars._isRealHistory = true;
+
+          if (!state.dataStore[contractKey]) state.dataStore[contractKey] = {};
+          state.dataStore[contractKey]['1d'] = dailyBars;
+          state.dataStore[contractKey]['1w'] = buildAggregatedBars(dailyBars, '1w');
+          state.dataStore[contractKey]['1M'] = buildAggregatedBars(dailyBars, '1M');
+
+          if (state.contract === contractKey) {
+            renderAllPanes();
+            renderSparkline();
+            updateHeaderAndFooter();
+            updateDataWindowFromActivePane();
+            showToast(`已載入真實歷史日／週／月線（${payload.startDate} ~ ${payload.endDate}，共 ${dailyBars.length} 個交易日）`);
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
       }
 
       function startLiveEngine() {
@@ -1819,7 +1912,7 @@
           selectActivePane(paneId);
           const pane = state.panes[paneId];
           const factor = e.deltaY > 0 ? 1.15 : 0.87;
-          pane.visibleCount = Math.max(25, Math.min(400, Math.round(pane.visibleCount * factor)));
+          pane.visibleCount = Math.max(25, Math.min(1500, Math.round(pane.visibleCount * factor)));
           renderPane(paneId);
           renderSparkline();
           updateHeaderAndFooter();
@@ -2301,6 +2394,9 @@
           updateHeaderAndFooter();
           updateDataWindowFromActivePane();
           showToast(`已切換商品：${cfg.name}`);
+          if (window.location.protocol === 'https:' && !window.location.hostname.includes('googleusercontent')) {
+            loadRealHistory(state.contract);
+          }
         });
 
         document.getElementById('layoutSelect').addEventListener('change', (e) => {
@@ -2436,7 +2532,7 @@
         });
         document.getElementById('btnZoomOut').addEventListener('click', () => {
           const pane = state.panes[state.activePaneId];
-          pane.visibleCount = Math.min(400, Math.round(pane.visibleCount * 1.25));
+          pane.visibleCount = Math.min(1500, Math.round(pane.visibleCount * 1.25));
           renderPane(state.activePaneId);
           renderSparkline();
           updateHeaderAndFooter();
@@ -2621,6 +2717,7 @@
 
         // Auto-detect Cloudflare Pages /api/quote when hosted on real http/https origin
         if (window.location.protocol === 'https:' && !window.location.hostname.includes('googleusercontent')) {
+          loadRealHistory(state.contract);
           pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`).then(ok => {
             if (ok) state.live.mode = 'proxy';
             startLiveEngine();
