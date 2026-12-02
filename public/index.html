@@ -615,7 +615,8 @@
           <div>
             <label class="block text-[var(--text-muted)] mb-1">盤別切換</label>
             <select id="sessionSelect" class="w-full bg-[var(--bg-input)] border border-[var(--border)] rounded px-2.5 py-1.5">
-              <option value="night" selected>夜盤 (15:00 - 05:00)</option>
+              <option value="auto" selected>自動偵測 (日盤 08:45-13:45 / 夜盤 15:00-05:00)</option>
+              <option value="night">夜盤 (15:00 - 05:00)</option>
               <option value="day">日盤 (08:45 - 13:45)</option>
             </select>
           </div>
@@ -752,6 +753,43 @@
         return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       }
 
+      const TW_OFFSET_MS = 8 * 60 * 60 * 1000;
+      function getTaiwanParts(tsMs) {
+        const d = new Date(tsMs + TW_OFFSET_MS);
+        return {
+          y: d.getUTCFullYear(),
+          m: d.getUTCMonth() + 1,
+          day: d.getUTCDate(),
+          dow: d.getUTCDay(),
+          h: d.getUTCHours(),
+          min: d.getUTCMinutes()
+        };
+      }
+      function formatDateTW(tsMs) {
+        const p = getTaiwanParts(tsMs);
+        return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+      }
+      function formatTimeTW(tsMs) {
+        const p = getTaiwanParts(tsMs);
+        return `${String(p.h).padStart(2, '0')}:${String(p.min).padStart(2, '0')}`;
+      }
+      function getBarBucketTs(tsMs, tfId) {
+        if (tfId === '5m') return Math.floor(tsMs / (5 * 60 * 1000)) * (5 * 60 * 1000);
+        if (tfId === '60m') return Math.floor(tsMs / (60 * 60 * 1000)) * (60 * 60 * 1000);
+        const p = getTaiwanParts(tsMs);
+        if (tfId === '1d') {
+          return Date.UTC(p.y, p.m - 1, p.day) - TW_OFFSET_MS;
+        }
+        if (tfId === '1w') {
+          const diffToMon = (p.dow + 6) % 7;
+          return Date.UTC(p.y, p.m - 1, p.day - diffToMon) - TW_OFFSET_MS;
+        }
+        if (tfId === '1M') {
+          return Date.UTC(p.y, p.m - 1, 1) - TW_OFFSET_MS;
+        }
+        return Math.floor(tsMs / (5 * 60 * 1000)) * (5 * 60 * 1000);
+      }
+
       function generateSeries(contractKey, tfId) {
         const cfg = CONTRACTS[contractKey];
         const offset = cfg.basePrice - 39153;
@@ -770,7 +808,7 @@
           '1M': 30 * 24 * 60 * 60 * 1000
         }[tfId];
 
-        const endTs = new Date('2026-12-02T03:00:00+08:00').getTime();
+        const endTs = getBarBucketTs(Date.now(), tfId);
 
         // Anchor curve shape matching verified TAIFEX trajectory
         function anchorPrice(frac) {
@@ -817,14 +855,14 @@
           const low = Math.min(open, close) - wickDn;
           const vol = Math.max(50, Math.round(baseVol * (0.45 + rand() * 1.25)));
 
-          const h = d.getHours();
-          const session = (h >= 8 && h < 14) ? '日盤' : '夜盤';
+          const tw = getTaiwanParts(ts);
+          const session = (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤';
 
           bars.push({
             ts,
-            dateStr: formatDate(d),
-            weekday: WEEKDAYS[d.getDay()],
-            timeStr: (tfId === '5m' || tfId === '60m') ? formatTime(d) : '08:45',
+            dateStr: formatDateTW(ts),
+            weekday: WEEKDAYS[tw.dow],
+            timeStr: (tfId === '5m' || tfId === '60m') ? formatTimeTW(ts) : '08:45',
             session,
             open,
             high,
@@ -862,7 +900,7 @@
           mode: 'sim', // 'sim' | 'proxy' | 'custom'
           customUrl: '',
           intervalMs: 1000,
-          session: 'night',
+          session: 'auto',
           paused: false,
           timer: null,
           lastPrice: 39153,
@@ -1023,15 +1061,33 @@
         const now = new Date();
         live.lastUpdateStr = now.toTimeString().slice(0, 8);
 
-        // Update latest candle across all loaded timeframes for current contract
+        // Update latest candle or roll over to a new K-bar across all timeframes
+        const nowTs = Date.now();
         TIMEFRAMES.forEach(tf => {
           const bars = getBars(state.contract, tf.id);
           if (!bars.length) return;
+          const bucketTs = getBarBucketTs(nowTs, tf.id);
           const last = bars[bars.length - 1];
-          last.close = live.lastPrice;
-          if (live.lastPrice > last.high) last.high = live.lastPrice;
-          if (live.lastPrice < last.low) last.low = live.lastPrice;
-          last.volume += Math.max(1, volDelta);
+          if (bucketTs > last.ts) {
+            const tw = getTaiwanParts(bucketTs);
+            bars.push({
+              ts: bucketTs,
+              dateStr: formatDateTW(bucketTs),
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: (tf.id === '5m' || tf.id === '60m') ? formatTimeTW(bucketTs) : '08:45',
+              session: (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤',
+              open: live.lastPrice,
+              high: live.lastPrice,
+              low: live.lastPrice,
+              close: live.lastPrice,
+              volume: Math.max(1, volDelta)
+            });
+          } else {
+            last.close = live.lastPrice;
+            if (live.lastPrice > last.high) last.high = live.lastPrice;
+            if (live.lastPrice < last.low) last.low = live.lastPrice;
+            last.volume += Math.max(1, volDelta);
+          }
         });
 
         updateLiveTickerUI();
@@ -1050,25 +1106,32 @@
           if (!Number.isFinite(price) || price <= 0) throw new Error('報價格式缺少有效 price');
 
           if (!state.live.connectedLive) {
-            // Rebase sample historical bars to align smoothly with the real live price
-            const diff = Math.round(price) - state.live.lastPrice;
-            if (Math.abs(diff) > 100) {
-              TIMEFRAMES.forEach(tf => {
-                const bars = getBars(state.contract, tf.id);
+            // Rebase sample historical bars smoothly to the real live price
+            const liveP = Math.round(price);
+            const diff = liveP - state.live.lastPrice;
+            TIMEFRAMES.forEach(tf => {
+              const bars = getBars(state.contract, tf.id);
+              if (diff !== 0) {
                 bars.forEach(b => {
                   b.open += diff; b.high += diff; b.low += diff; b.close += diff;
                 });
-                if (bars.length && Number.isFinite(Number(data.open)) && Number(data.open) > 0) {
-                  const last = bars[bars.length - 1];
+              }
+              if (bars.length) {
+                const last = bars[bars.length - 1];
+                if (tf.id === '1d' && Number.isFinite(Number(data.open)) && Number(data.open) > 0) {
                   last.open = Math.round(Number(data.open));
-                  last.high = Math.max(last.open, Math.round(Number(data.high || price)), Math.round(price));
-                  last.low = Math.min(last.open, Math.round(Number(data.low || price)), Math.round(price));
-                  last.close = Math.round(price);
+                  last.high = Math.max(last.open, Math.round(Number(data.high || liveP)), liveP);
+                  last.low = Math.min(last.open, Math.round(Number(data.low || liveP)), liveP);
+                  last.close = liveP;
+                } else {
+                  last.close = liveP;
+                  if (liveP > last.high) last.high = liveP;
+                  if (liveP < last.low) last.low = liveP;
                 }
-              });
-              state.live.sessionHigh = Number(data.high || price);
-              state.live.sessionLow = Number(data.low || price);
-            }
+              }
+            });
+            state.live.sessionHigh = Number(data.high || liveP);
+            state.live.sessionLow = Number(data.low || liveP);
           }
           state.live.connectedLive = true;
           state.live.statusText = `已連線即時報價 (${data.source || 'TAIFEX MIS 代理'})`;
