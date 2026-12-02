@@ -683,7 +683,7 @@
         <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
       </div>
       <div class="space-y-2 text-[var(--text-muted)] leading-relaxed">
-        <p><strong class="text-[var(--text-main)]">基準行情資料</strong>：以臺灣期貨交易所公告之臺股期貨（TXF）最新行情為錨點（2026-12-01/02 日盤收盤 39,363、夜盤 39,153，開盤 39,350、最高 39,444、最低 38,465、成交口數 45,927；近期結算價 2026/10/21 為 46,650、2026/11/18 為 40,024、2026/11/25 為 38,230）。</p>
+        <p><strong class="text-[var(--text-main)]">真實歷史與基準行情</strong>：大台指（TXF）開機自動載入群益期貨近 1 年 100% 真實全盤 5 分 K（<code class="text-amber-400">/data/txf_5m.json</code>）並聚合 60 分 K；日／週／月線則透過 <code class="text-amber-400">/api/history</code> 載入過去 6 年臺灣期貨交易所真實歷史日線並無縫銜接即時報價。</p>
         <p><strong class="text-[var(--text-main)]">開棒時間定義</strong>：K 棒時間標記採「開棒時間」，日盤以 08:45 為起點，夜盤以 15:00 為起點；支援 5分、60分、日、週、月週期切換。</p>
         <p><strong class="text-[var(--text-main)]">合約規格參考</strong>：大台 TXF 每點 NT$200（結算/維持保證金 519,000 / 538,000）、小台 MXF 每點 NT$50（129,750 / 134,500）、微台 TMF 每點 NT$10（25,950 / 26,900），最近月契約 TXFZ2026 到期日 2026-12-16。</p>
         <p><strong class="text-[var(--text-main)]">即時報價架構</strong>：正式部署至 Cloudflare Pages 時，前端透過同源 <code class="text-amber-400">/api/quote</code> Pages Function 轉發臺灣期貨交易所 MIS API 取得即時報價；於獨立預覽環境中則自動啟用基準模擬即時串流，方便體驗所有看盤功能。</p>
@@ -1018,6 +1018,29 @@
         return out;
       }
 
+      function computeSmaSlice(bars, period, startIdx, endIdx) {
+        const len = Math.max(0, endIdx - startIdx);
+        const out = new Array(len).fill(null);
+        if (period <= 0 || len === 0 || bars.length < period) return out;
+        const warmStart = Math.max(0, startIdx - period + 1);
+        let sum = 0;
+        for (let i = warmStart; i < endIdx; i++) {
+          sum += bars[i].close;
+          if (i - warmStart >= period) sum -= bars[i - period].close;
+          if (i >= startIdx && i >= period - 1) {
+            out[i - startIdx] = sum / period;
+          }
+        }
+        return out;
+      }
+
+      function computeSmaAt(bars, period, idx) {
+        if (period <= 0 || idx < period - 1 || idx >= bars.length) return null;
+        let sum = 0;
+        for (let i = idx - period + 1; i <= idx; i++) sum += bars[i].close;
+        return sum / period;
+      }
+
       // ============================================================
       // 5. LIVE QUOTE & ORDER BOOK ENGINE
       // ============================================================
@@ -1183,19 +1206,20 @@
         applyLiveTick(nextPrice, volDelta);
       }
 
-      function buildAggregatedBars(dailyBars, mode) {
+      function buildAggregatedBars(sourceBars, mode) {
+        const isIntraday = (mode === '60m');
         const map = new Map();
-        for (const b of dailyBars) {
+        for (const b of sourceBars) {
           const bucketTs = getBarBucketTs(b.ts, mode);
           const cur = map.get(bucketTs);
           if (!cur) {
             const tw = getTaiwanParts(bucketTs);
             map.set(bucketTs, {
               ts: bucketTs,
-              dateStr: b.dateStr,
+              dateStr: (isIntraday || mode === '1d') ? formatDateTW(bucketTs) : b.dateStr,
               weekday: WEEKDAYS[tw.dow],
-              timeStr: '08:45',
-              session: '日盤',
+              timeStr: isIntraday ? formatTimeTW(bucketTs) : '08:45',
+              session: isIntraday ? ((tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤') : '日盤',
               open: b.open,
               high: b.high,
               low: b.low,
@@ -1206,13 +1230,91 @@
             if (b.high > cur.high) cur.high = b.high;
             if (b.low < cur.low) cur.low = b.low;
             cur.close = b.close;
-            cur.dateStr = b.dateStr;
+            if (!isIntraday && mode !== '1d') cur.dateStr = b.dateStr;
             cur.volume += b.volume;
           }
         }
         const out = Array.from(map.values()).sort((a, b) => a.ts - b.ts);
         out._isRealHistory = true;
         return out;
+      }
+
+      async function loadRealIntraday(contractKey) {
+        if (contractKey !== 'TXF') return false;
+        if (state.dataStore[contractKey] && state.dataStore[contractKey]['5m'] && state.dataStore[contractKey]['5m']._isRealHistory) {
+          return true;
+        }
+        try {
+          const res = await fetch('/data/txf_5m.json', { cache: 'default' });
+          if (!res.ok) return false;
+          const payload = await res.json();
+          if (!payload || !Array.isArray(payload.bars) || payload.bars.length < 30) return false;
+
+          const bars5m = payload.bars.map(r => {
+            const ts = r[0] * 60000;
+            const tw = getTaiwanParts(ts);
+            return {
+              ts,
+              dateStr: formatDateTW(ts),
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: formatTimeTW(ts),
+              session: (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤',
+              open: r[1],
+              high: r[2],
+              low: r[3],
+              close: r[4],
+              volume: r[5] || 0
+            };
+          });
+          bars5m._isRealHistory = true;
+
+          if (!state.dataStore[contractKey]) state.dataStore[contractKey] = {};
+          state.dataStore[contractKey]['5m'] = bars5m;
+          state.dataStore[contractKey]['60m'] = buildAggregatedBars(bars5m, '60m');
+
+          // Fallback 1d/1w/1M from real 5m bars if /api/history has not loaded yet
+          if (!state.dataStore[contractKey]['1d'] || !state.dataStore[contractKey]['1d']._isRealHistory) {
+            const dailyFallback = buildAggregatedBars(bars5m, '1d');
+            dailyFallback._isFrom5mFallback = true;
+            state.dataStore[contractKey]['1d'] = dailyFallback;
+            state.dataStore[contractKey]['1w'] = buildAggregatedBars(dailyFallback, '1w');
+            state.dataStore[contractKey]['1M'] = buildAggregatedBars(dailyFallback, '1M');
+          }
+
+          const latest = bars5m[bars5m.length - 1];
+          if (!state.live.connectedLive && latest) {
+            CONTRACTS[contractKey].basePrice = latest.close;
+            if (state.contract === contractKey) {
+              state.live.lastPrice = latest.close;
+              state.live.prevTickPrice = latest.close;
+              buildOrderBookFromPrice(latest.close);
+              updateLiveTickerUI();
+            }
+          }
+
+          if (state.contract === contractKey) {
+            if (state.live.connectedLive) {
+              applyLiveTick(state.live.lastPrice, 0, {
+                refPrice: state.live.refPrice,
+                open: state.live.sessionOpen,
+                high: state.live.sessionHigh,
+                low: state.live.sessionLow,
+                totalVol: state.live.sessionVol,
+                bids: state.live.bids,
+                asks: state.live.asks
+              });
+            } else {
+              renderAllPanes();
+              updateDataWindowFromActivePane();
+            }
+            renderSparkline();
+            updateHeaderAndFooter();
+            showToast(`已載入真實 ${contractKey} 全盤 5分／60分 K（${bars5m[0].dateStr} ~ ${latest.dateStr}，共 ${fmtNum(bars5m.length)} 根）`);
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
       }
 
       async function loadRealHistory(contractKey) {
@@ -1519,9 +1621,9 @@
         const { startIdx, endIdx, vis } = getSliceBounds(pane, bars);
         const slice = bars.slice(startIdx, endIdx);
 
-        // Compute SMAs on full bars
+        // Compute SMAs only across the visible slice window
         const smaResults = pane.showSma
-          ? pane.smas.filter(s => s.enabled).map(s => ({ cfg: s, vals: computeSmaSeries(bars, s.period) }))
+          ? pane.smas.filter(s => s.enabled).map(s => ({ cfg: s, vals: computeSmaSlice(bars, s.period, startIdx, endIdx) }))
           : [];
 
         // Price range
@@ -1535,7 +1637,7 @@
         }
         // Include SMA values in range slightly
         smaResults.forEach(sr => {
-          for (let i = startIdx; i < endIdx; i++) {
+          for (let i = 0; i < sr.vals.length; i++) {
             const v = sr.vals[i];
             if (v !== null) {
               if (v > maxP) maxP = v;
@@ -1673,7 +1775,7 @@
           ctx.beginPath();
           let started = false;
           for (let i = 0; i < slice.length; i++) {
-            const val = sr.vals[startIdx + i];
+            const val = sr.vals[i];
             if (val === null) continue;
             const x = xOf(i);
             const y = yOf(val);
@@ -1833,8 +1935,8 @@
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         smaResults.forEach(sr => {
-          const val = sr.vals[focusIdx];
-          const prevVal = focusIdx > 0 ? sr.vals[focusIdx - 1] : null;
+          const val = computeSmaAt(bars, sr.cfg.period, focusIdx);
+          const prevVal = focusIdx > 0 ? computeSmaAt(bars, sr.cfg.period, focusIdx - 1) : null;
           const dir = (val !== null && prevVal !== null) ? (val >= prevVal ? '↑' : '↓') : '';
           const txt = `SMA${sr.cfg.period} ${val !== null ? val.toFixed(1) + dir : '—'}`;
           ctx.fillStyle = sr.cfg.color;
@@ -2188,9 +2290,8 @@
         let smaHtml = '';
         pane.smas.forEach(s => {
           if (!s.enabled) return;
-          const series = computeSmaSeries(bars, s.period);
-          const v = series[idx];
-          const pv = idx > 0 ? series[idx - 1] : null;
+          const v = computeSmaAt(bars, s.period, idx);
+          const pv = idx > 0 ? computeSmaAt(bars, s.period, idx - 1) : null;
           const arrow = (v !== null && pv !== null) ? (v >= pv ? '<span class="text-red-400">↑</span>' : '<span class="text-emerald-400">↓</span>') : '';
           smaHtml += `<div class="flex justify-between items-center">
             <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>SMA${s.period}</span>
@@ -2240,18 +2341,30 @@
         if (!bars.length) return;
 
         let min = Infinity, max = -Infinity;
-        bars.forEach(b => { if (b.close < min) min = b.close; if (b.close > max) max = b.close; });
+        const step = Math.max(1, Math.floor(bars.length / 800));
+        for (let i = 0; i < bars.length; i += step) {
+          const c = bars[i].close;
+          if (c < min) min = c;
+          if (c > max) max = c;
+        }
+        const lastC = bars[bars.length - 1].close;
+        if (lastC < min) min = lastC;
+        if (lastC > max) max = lastC;
         if (max <= min) { max += 10; min -= 10; }
 
         ctx.clearRect(0, 0, rect.width, rect.height);
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let i = 0; i < bars.length; i++) {
+        for (let i = 0; i < bars.length; i += step) {
           const x = (i / Math.max(1, bars.length - 1)) * rect.width;
           const y = rect.height - 3 - ((bars[i].close - min) / (max - min)) * (rect.height - 6);
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
+        }
+        if ((bars.length - 1) % step !== 0) {
+          const yLast = rect.height - 3 - ((lastC - min) / (max - min)) * (rect.height - 6);
+          ctx.lineTo(rect.width, yLast);
         }
         ctx.stroke();
 
@@ -2394,7 +2507,8 @@
           updateHeaderAndFooter();
           updateDataWindowFromActivePane();
           showToast(`已切換商品：${cfg.name}`);
-          if (window.location.protocol === 'https:' && !window.location.hostname.includes('googleusercontent')) {
+          if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
+            loadRealIntraday(state.contract);
             loadRealHistory(state.contract);
           }
         });
@@ -2715,8 +2829,9 @@
         rebuildPanesDOM();
         updateLiveTickerUI();
 
-        // Auto-detect Cloudflare Pages /api/quote when hosted on real http/https origin
-        if (window.location.protocol === 'https:' && !window.location.hostname.includes('googleusercontent')) {
+        // Auto-detect static 5m data, /api/history, and /api/quote when hosted over http/https
+        if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
+          loadRealIntraday(state.contract);
           loadRealHistory(state.contract);
           pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`).then(ok => {
             if (ok) state.live.mode = 'proxy';
