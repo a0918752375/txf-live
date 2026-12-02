@@ -1319,12 +1319,35 @@
 
       async function loadRealHistory(contractKey) {
         try {
-          const res = await fetch(`/api/history?symbol=${encodeURIComponent(contractKey)}&years=6`, { cache: 'default' });
-          if (!res.ok) return false;
-          const payload = await res.json();
-          if (!payload || !Array.isArray(payload.daily) || payload.daily.length < 30) return false;
+          let baseRows = [];
+          const staticUrl = `/data/${contractKey.toLowerCase()}_1d.json`;
+          try {
+            const sRes = await fetch(staticUrl, { cache: 'default' });
+            if (sRes.ok) {
+              const sPayload = await sRes.json();
+              if (sPayload && Array.isArray(sPayload.daily)) {
+                baseRows = sPayload.daily;
+              }
+            }
+          } catch (e) {}
 
-          const dailyBars = payload.daily.map(r => {
+          try {
+            const yearsParam = baseRows.length >= 30 ? 1 : 6;
+            const res = await fetch(`/api/history?symbol=${encodeURIComponent(contractKey)}&years=${yearsParam}`, { cache: 'default' });
+            if (res.ok) {
+              const payload = await res.json();
+              if (payload && Array.isArray(payload.daily) && payload.daily.length) {
+                const mergedMap = new Map();
+                baseRows.forEach(r => mergedMap.set(String(r.d), r));
+                payload.daily.forEach(r => mergedMap.set(String(r.d), r));
+                baseRows = Array.from(mergedMap.values()).sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+              }
+            }
+          } catch (e) {}
+
+          if (baseRows.length < 30) return false;
+
+          const dailyBars = baseRows.map(r => {
             const parts = String(r.d).split('-').map(Number);
             const ts = Date.UTC(parts[0], parts[1] - 1, parts[2]) - TW_OFFSET_MS;
             const tw = getTaiwanParts(ts);
@@ -1349,11 +1372,23 @@
           state.dataStore[contractKey]['1M'] = buildAggregatedBars(dailyBars, '1M');
 
           if (state.contract === contractKey) {
-            renderAllPanes();
+            if (state.live.connectedLive) {
+              applyLiveTick(state.live.lastPrice, 0, {
+                refPrice: state.live.refPrice,
+                open: state.live.sessionOpen,
+                high: state.live.sessionHigh,
+                low: state.live.sessionLow,
+                totalVol: state.live.sessionVol,
+                bids: state.live.bids,
+                asks: state.live.asks
+              });
+            } else {
+              renderAllPanes();
+              updateDataWindowFromActivePane();
+            }
             renderSparkline();
             updateHeaderAndFooter();
-            updateDataWindowFromActivePane();
-            showToast(`已載入真實歷史日／週／月線（${payload.startDate} ~ ${payload.endDate}，共 ${dailyBars.length} 個交易日）`);
+            showToast(`已載入真實歷史日／週／月線（${dailyBars[0].dateStr} ~ ${dailyBars[dailyBars.length - 1].dateStr}，共 ${dailyBars.length} 個交易日）`);
           }
           return true;
         } catch (err) {
