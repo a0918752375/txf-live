@@ -92,7 +92,9 @@ async function findFrontSymbol(cid, marketType) {
   const valid = list.filter(
     q => q && q.SymbolID && !q.SymbolID.includes('/') && !q.SymbolID.endsWith('-S')
   );
-  const active = valid.find(q => Number(q.CLastPrice) > 0) || valid[0];
+  const monthly = valid.filter(q => q.SymbolID.startsWith(cid));
+  const pool = monthly.length ? monthly : valid;
+  const active = pool.find(q => Number(q.CLastPrice) > 0) || pool[0];
   return active ? active.SymbolID : null;
 }
 

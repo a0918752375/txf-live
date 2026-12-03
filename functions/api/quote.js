@@ -1,3 +1,35 @@
+const HOSTS = ['https://mis.taifex.com.tw', 'https://mis.bq888.taifex.com.tw'];
+const SYMBOL_CACHE = new Map();
+const SYMBOL_CACHE_TTL_MS = 60 * 1000;
+
+function pickFrontContract(list, cid) {
+  const valid = (list || []).filter(
+    q => q && q.SymbolID && !q.SymbolID.includes('/') && !q.SymbolID.endsWith('-S')
+  );
+  const monthly = valid.filter(q => q.SymbolID.startsWith(cid));
+  const pool = monthly.length ? monthly : valid;
+  return pool.find(q => Number(q.CLastPrice) > 0) || pool[0] || list?.[0] || null;
+}
+
+async function postTaifexOnHost(host, path, bodyObj) {
+  const res = await fetch(`${host}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json;charset=UTF-8',
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
+      'Origin': host,
+      'Referer': `${host}/futures/`,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    },
+    body: JSON.stringify(bodyObj)
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
 export async function onRequest(context) {
   const url = new URL(context.request.url);
   const symbol = (url.searchParams.get('symbol') || 'TXF').toUpperCase();
@@ -24,7 +56,8 @@ export async function onRequest(context) {
   }
 
   const cid = ({ TXF: 'TXF', MXF: 'MXF', TMF: 'TMF' })[symbol] || 'TXF';
-  const body = JSON.stringify({
+  const cacheKey = `${cid}:${marketType}`;
+  const listBody = {
     MarketType: marketType,
     SymbolType: 'F',
     KindID: '1',
@@ -34,38 +67,47 @@ export async function onRequest(context) {
     PageNo: '',
     SortColumn: '',
     AscDesc: 'A'
-  });
+  };
 
-  const hosts = ['https://mis.taifex.com.tw', 'https://mis.bq888.taifex.com.tw'];
   const errors = [];
+  const cached = SYMBOL_CACHE.get(cacheKey);
+  const now = Date.now();
+  const cachedSym = (cached && cached.expiresAt > now) ? cached.symbolId : null;
 
-  for (const host of hosts) {
+  for (const host of HOSTS) {
     try {
-      const res = await fetch(`${host}/futures/api/getQuoteList`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json;charset=UTF-8',
-          'Accept': 'application/json, text/plain, */*',
-          'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
-          'Origin': host,
-          'Referer': `${host}/futures/`,
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-        },
-        body
-      });
+      let c = null;
 
-      if (!res.ok) {
-        errors.push(`${host}: HTTP ${res.status}`);
-        continue;
+      if (cachedSym) {
+        try {
+          const detailJson = await postTaifexOnHost(host, '/futures/api/getQuoteDetail', { SymbolID: [cachedSym] });
+          const d = detailJson?.RtData?.QuoteList?.[0];
+          if (d && (Number(d.CLastPrice) > 0 || Number(d.CBidPrice1) > 0 || Number(d.CAskPrice1) > 0)) {
+            c = d;
+          }
+        } catch (err) {
+          SYMBOL_CACHE.delete(cacheKey);
+        }
       }
 
-      const json = await res.json();
-      const list = json?.RtData?.QuoteList || [];
-      const futures = list.filter(q => q.SymbolID && !q.SymbolID.includes('/') && !q.SymbolID.endsWith('-S'));
-      const c = futures.find(q => Number(q.CLastPrice) > 0) || futures[0] || list[0];
       if (!c) {
-        errors.push(`${host}: empty QuoteList`);
-        continue;
+        const listJson = await postTaifexOnHost(host, '/futures/api/getQuoteList', listBody);
+        const listItem = pickFrontContract(listJson?.RtData?.QuoteList, cid);
+        if (!listItem) {
+          errors.push(`${host}: empty QuoteList`);
+          continue;
+        }
+        c = listItem;
+        if (listItem.SymbolID) {
+          SYMBOL_CACHE.set(cacheKey, { symbolId: listItem.SymbolID, expiresAt: now + SYMBOL_CACHE_TTL_MS });
+          try {
+            const detailJson = await postTaifexOnHost(host, '/futures/api/getQuoteDetail', { SymbolID: [listItem.SymbolID] });
+            const d = detailJson?.RtData?.QuoteList?.[0];
+            if (d) c = d;
+          } catch (err) {
+            // Keep listItem fallback (1-level depth) if getQuoteDetail transiently fails
+          }
+        }
       }
 
       const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
