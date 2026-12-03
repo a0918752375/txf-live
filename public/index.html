@@ -683,7 +683,7 @@
         <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
       </div>
       <div class="space-y-2 text-[var(--text-muted)] leading-relaxed">
-        <p><strong class="text-[var(--text-main)]">真實歷史與基準行情</strong>：大台指（TXF）開機自動載入群益期貨近 1 年 100% 真實全盤 5 分 K（<code class="text-amber-400">/data/txf_5m.json</code>）並聚合 60 分 K；日／週／月線則透過 <code class="text-amber-400">/api/history</code> 載入過去 6 年臺灣期貨交易所真實歷史日線並無縫銜接即時報價。</p>
+        <p><strong class="text-[var(--text-main)]">真實歷史與基準行情</strong>：大台指（TXF）開機即載入最新群益 <code class="text-amber-400">TX00</code> 與期交所 <code class="text-amber-400">/api/intraday</code> 全盤 5 分 K，並於背景依年份分批補齊 <code class="text-amber-400">2001–2026</code> 共 25 年歷史 5 分 K（來源為 <code class="text-amber-400">TXFR1</code> 連續月歷史檔，自動聚合 60 分 K）；日／週／月線則載入 <code class="text-amber-400">2001–2026</code> 真實歷史日線（<code class="text-amber-400">/data/txf_1d.json</code> ＋ <code class="text-amber-400">/api/history</code>）並無縫銜接即時報價。（註：期交所夜盤於 2017 年 5 月上線，2017-05 前僅含日盤 K 棒）。</p>
         <p><strong class="text-[var(--text-main)]">開棒時間定義</strong>：K 棒時間標記採「開棒時間」，日盤以 08:45 為起點，夜盤以 15:00 為起點；支援 5分、60分、日、週、月週期切換。</p>
         <p><strong class="text-[var(--text-main)]">合約規格參考</strong>：大台 TXF 每點 NT$200（結算/維持保證金 519,000 / 538,000）、小台 MXF 每點 NT$50（129,750 / 134,500）、微台 TMF 每點 NT$10（25,950 / 26,900），最近月契約 TXFZ2026 到期日 2026-12-16。</p>
         <p><strong class="text-[var(--text-main)]">即時報價架構</strong>：正式部署至 Cloudflare Pages 時，前端透過同源 <code class="text-amber-400">/api/quote</code> Pages Function 轉發臺灣期貨交易所 MIS API 取得即時報價；於獨立預覽環境中則自動啟用基準模擬即時串流，方便體驗所有看盤功能。</p>
@@ -1267,15 +1267,203 @@
         return out;
       }
 
+      function rawRowTo5mBar(r) {
+        const ts = r[0] * 60000;
+        const tw = getTaiwanParts(ts);
+        return {
+          ts,
+          dateStr: formatDateTW(ts),
+          weekday: WEEKDAYS[tw.dow],
+          timeStr: formatTimeTW(ts),
+          session: (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤',
+          open: r[1],
+          high: r[2],
+          low: r[3],
+          close: r[4],
+          volume: r[5] || 0
+        };
+      }
+
+      function mergeArchiveRowsIntoBars(existingBars, archiveRawRows) {
+        const byTs = new Map();
+        for (let i = 0; i < existingBars.length; i++) {
+          byTs.set(existingBars[i].ts, existingBars[i]);
+        }
+        for (let i = 0; i < archiveRawRows.length; i++) {
+          const r = archiveRawRows[i];
+          const ts = r[0] * 60000;
+          if (!byTs.has(ts)) {
+            byTs.set(ts, rawRowTo5mBar(r));
+          }
+        }
+        const merged = Array.from(byTs.values()).sort((a, b) => a.ts - b.ts);
+        merged._isRealHistory = true;
+        return merged;
+      }
+
+      function applyIntradayStoreUpdate(contractKey, bars5m, toastMsg) {
+        const store = state.dataStore[contractKey] || (state.dataStore[contractKey] = {});
+        const old5m = store['5m'];
+        const old60m = store['60m'];
+
+        // Snapshot hovered/replay timestamps so prepending older bars doesn't shift focus
+        const hoverSnapshots = state.contract === contractKey
+          ? state.panes.map(p => {
+              if (p.hoverIndex === null) return null;
+              const oldList = p.tf === '5m' ? old5m : (p.tf === '60m' ? old60m : null);
+              return (oldList && oldList[p.hoverIndex]) ? oldList[p.hoverIndex].ts : null;
+            })
+          : [];
+        let replayTs = null;
+        if (state.contract === contractKey && state.replay.active) {
+          const rPane = state.panes[state.replay.paneId];
+          if (rPane && (rPane.tf === '5m' || rPane.tf === '60m')) {
+            const oldList = rPane.tf === '5m' ? old5m : old60m;
+            if (oldList && oldList[state.replay.index]) replayTs = oldList[state.replay.index].ts;
+          }
+        }
+
+        const bars60m = buildAggregatedBars(bars5m, '60m');
+        store['5m'] = bars5m;
+        store['60m'] = bars60m;
+
+        // Fallback 1d/1w/1M from real 5m bars if /api/history has not loaded yet
+        if (!store['1d'] || !store['1d']._isRealHistory) {
+          const dailyFallback = buildAggregatedBars(bars5m, '1d');
+          dailyFallback._isFrom5mFallback = true;
+          store['1d'] = dailyFallback;
+          store['1w'] = buildAggregatedBars(dailyFallback, '1w');
+          store['1M'] = buildAggregatedBars(dailyFallback, '1M');
+        }
+
+        if (state.contract === contractKey) {
+          state.panes.forEach((p, idx) => {
+            const savedTs = hoverSnapshots[idx];
+            if (savedTs !== null && savedTs !== undefined) {
+              const newList = p.tf === '5m' ? bars5m : (p.tf === '60m' ? bars60m : null);
+              if (newList && newList.length) p.hoverIndex = findClosestBarIndex(newList, savedTs);
+            }
+          });
+          if (replayTs !== null) {
+            const rPane = state.panes[state.replay.paneId];
+            const newList = rPane && rPane.tf === '60m' ? bars60m : bars5m;
+            if (newList && newList.length) {
+              state.replay.index = findClosestBarIndex(newList, replayTs);
+              updateReplayUI();
+            }
+          }
+        }
+
+        const latest = bars5m[bars5m.length - 1];
+        if (!state.live.connectedLive && latest) {
+          CONTRACTS[contractKey].basePrice = latest.close;
+          if (state.contract === contractKey) {
+            state.live.lastPrice = latest.close;
+            state.live.prevTickPrice = latest.close;
+            buildOrderBookFromPrice(latest.close);
+            updateLiveTickerUI();
+          }
+        }
+
+        if (state.contract === contractKey) {
+          if (state.live.connectedLive) {
+            applyLiveTick(state.live.lastPrice, 0, {
+              refPrice: state.live.refPrice,
+              open: state.live.sessionOpen,
+              high: state.live.sessionHigh,
+              low: state.live.sessionLow,
+              totalVol: state.live.sessionVol,
+              quoteTime: state.live.lastQuoteTime || '',
+              bids: state.live.bids,
+              asks: state.live.asks
+            });
+          } else {
+            renderAllPanes();
+            updateDataWindowFromActivePane();
+          }
+          renderSparkline();
+          updateHeaderAndFooter();
+          if (toastMsg) showToast(toastMsg);
+        }
+      }
+
+      async function fetchArchiveYearRows(items, concurrency = 4) {
+        const collected = [];
+        for (let i = 0; i < items.length; i += concurrency) {
+          const chunk = items.slice(i, i + concurrency);
+          const results = await Promise.all(chunk.map(async (item) => {
+            try {
+              const res = await fetch(item.url, { cache: 'default' });
+              if (!res.ok) return null;
+              const payload = await res.json();
+              return (payload && Array.isArray(payload.bars)) ? payload.bars : null;
+            } catch (e) {
+              return null;
+            }
+          }));
+          results.forEach(rows => {
+            if (rows && rows.length) collected.push(...rows);
+          });
+          await new Promise(r => setTimeout(r, 25));
+        }
+        return collected;
+      }
+
+      async function backfillHistoricalIntraday(contractKey, manifest) {
+        if (state._txfBackfillRunning || state._txfBackfillDone) return;
+        const yearsList = (manifest && Array.isArray(manifest.years)) ? manifest.years : [];
+        if (!yearsList.length) return;
+        state._txfBackfillRunning = true;
+        try {
+          // Phase 1: Prioritize recent 6 years (2020-2026) first
+          const recentItems = yearsList.filter(y => y.year >= 2020);
+          const olderItems = yearsList.filter(y => y.year < 2020);
+
+          if (recentItems.length) {
+            const recentRows = await fetchArchiveYearRows(recentItems, 4);
+            const cur5m = (state.dataStore[contractKey] && state.dataStore[contractKey]['5m']) || [];
+            if (recentRows.length) {
+              const merged = mergeArchiveRowsIntoBars(cur5m, recentRows);
+              const firstDate = merged[0] ? merged[0].dateStr : '';
+              const lastDate = merged[merged.length - 1] ? merged[merged.length - 1].dateStr : '';
+              const msg = olderItems.length
+                ? `已補齊近 6 年全盤 5分／60分 K（${firstDate} ~ ${lastDate}，共 ${fmtNum(merged.length)} 根），背景繼續載入 2001~2019…`
+                : `已載入真實 ${contractKey} 全盤 5分／60分 K（${firstDate} ~ ${lastDate}，共 ${fmtNum(merged.length)} 根）`;
+              applyIntradayStoreUpdate(contractKey, merged, msg);
+            }
+          }
+
+          // Phase 2: Load remaining historical years (2019 down to 2001) in background
+          if (olderItems.length) {
+            const olderRows = await fetchArchiveYearRows(olderItems, 4);
+            const cur5m = (state.dataStore[contractKey] && state.dataStore[contractKey]['5m']) || [];
+            if (olderRows.length) {
+              const merged = mergeArchiveRowsIntoBars(cur5m, olderRows);
+              const firstDate = merged[0] ? merged[0].dateStr : '';
+              const lastDate = merged[merged.length - 1] ? merged[merged.length - 1].dateStr : '';
+              applyIntradayStoreUpdate(
+                contractKey,
+                merged,
+                `已完整載入 25 年真實 ${contractKey} 5分／60分 K（${firstDate} ~ ${lastDate}，共 ${fmtNum(merged.length)} 根）`
+              );
+            }
+          }
+          state._txfBackfillDone = true;
+        } finally {
+          state._txfBackfillRunning = false;
+        }
+      }
+
       async function loadRealIntraday(contractKey) {
         if (contractKey !== 'TXF') return false;
         if (state.dataStore[contractKey] && state.dataStore[contractKey]['5m'] && state.dataStore[contractKey]['5m']._isRealHistory) {
           return true;
         }
         try {
-          const [staticRes, liveIntraRes] = await Promise.all([
+          const [staticRes, liveIntraRes, manifestRes] = await Promise.all([
             fetch('/data/txf_5m.json', { cache: 'default' }).catch(() => null),
-            fetch(`/api/intraday?symbol=${encodeURIComponent(contractKey)}`, { cache: 'no-store' }).catch(() => null)
+            fetch(`/api/intraday?symbol=${encodeURIComponent(contractKey)}`, { cache: 'no-store' }).catch(() => null),
+            fetch('/data/txf_5m/manifest.json', { cache: 'default' }).catch(() => null)
           ]);
 
           const mergedMap = new Map();
@@ -1292,71 +1480,23 @@
             }
           }
           const rawBars = Array.from(mergedMap.values()).sort((a, b) => a[0] - b[0]);
-          if (rawBars.length < 30) return false;
+          const manifest = (manifestRes && manifestRes.ok) ? await manifestRes.json().catch(() => null) : null;
 
-          const bars5m = rawBars.map(r => {
-            const ts = r[0] * 60000;
-            const tw = getTaiwanParts(ts);
-            return {
-              ts,
-              dateStr: formatDateTW(ts),
-              weekday: WEEKDAYS[tw.dow],
-              timeStr: formatTimeTW(ts),
-              session: (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤',
-              open: r[1],
-              high: r[2],
-              low: r[3],
-              close: r[4],
-              volume: r[5] || 0
-            };
-          });
-          bars5m._isRealHistory = true;
-
-          if (!state.dataStore[contractKey]) state.dataStore[contractKey] = {};
-          state.dataStore[contractKey]['5m'] = bars5m;
-          state.dataStore[contractKey]['60m'] = buildAggregatedBars(bars5m, '60m');
-
-          // Fallback 1d/1w/1M from real 5m bars if /api/history has not loaded yet
-          if (!state.dataStore[contractKey]['1d'] || !state.dataStore[contractKey]['1d']._isRealHistory) {
-            const dailyFallback = buildAggregatedBars(bars5m, '1d');
-            dailyFallback._isFrom5mFallback = true;
-            state.dataStore[contractKey]['1d'] = dailyFallback;
-            state.dataStore[contractKey]['1w'] = buildAggregatedBars(dailyFallback, '1w');
-            state.dataStore[contractKey]['1M'] = buildAggregatedBars(dailyFallback, '1M');
+          if (rawBars.length >= 30) {
+            const bars5m = rawBars.map(rawRowTo5mBar);
+            bars5m._isRealHistory = true;
+            const latest = bars5m[bars5m.length - 1];
+            applyIntradayStoreUpdate(
+              contractKey,
+              bars5m,
+              `已載入最新 ${contractKey} 全盤 5分／60分 K（${bars5m[0].dateStr} ~ ${latest.dateStr}，共 ${fmtNum(bars5m.length)} 根），背景補齊多年歷史…`
+            );
           }
 
-          const latest = bars5m[bars5m.length - 1];
-          if (!state.live.connectedLive && latest) {
-            CONTRACTS[contractKey].basePrice = latest.close;
-            if (state.contract === contractKey) {
-              state.live.lastPrice = latest.close;
-              state.live.prevTickPrice = latest.close;
-              buildOrderBookFromPrice(latest.close);
-              updateLiveTickerUI();
-            }
+          if (manifest) {
+            backfillHistoricalIntraday(contractKey, manifest);
           }
-
-          if (state.contract === contractKey) {
-            if (state.live.connectedLive) {
-              applyLiveTick(state.live.lastPrice, 0, {
-                refPrice: state.live.refPrice,
-                open: state.live.sessionOpen,
-                high: state.live.sessionHigh,
-                low: state.live.sessionLow,
-                totalVol: state.live.sessionVol,
-                quoteTime: state.live.lastQuoteTime || '',
-                bids: state.live.bids,
-                asks: state.live.asks
-              });
-            } else {
-              renderAllPanes();
-              updateDataWindowFromActivePane();
-            }
-            renderSparkline();
-            updateHeaderAndFooter();
-            showToast(`已載入真實 ${contractKey} 全盤 5分／60分 K（${bars5m[0].dateStr} ~ ${latest.dateStr}，共 ${fmtNum(bars5m.length)} 根）`);
-          }
-          return true;
+          return rawBars.length >= 30;
         } catch (err) {
           return false;
         }
