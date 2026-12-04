@@ -589,30 +589,39 @@
             <span id="sectorStatsBar" class="text-[11px] text-[var(--text-muted)] tabular"></span>
           </div>
           <div class="flex items-center gap-2 text-[11px] shrink-0">
+            <button id="btnCopyToWatchGroup" type="button" class="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition" title="將目前族群整組複製到「⭐ 自選」以便自行增減成分股">＋複製到自選</button>
             <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)]">
               <input id="chkSectorAutoRefresh" type="checkbox" checked class="accent-sky-400 rounded" />
-              <span>每5秒更新</span>
+              <span>即時更新</span>
             </label>
             <button id="btnRefreshSector" type="button" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 font-semibold transition">立即更新</button>
             <button id="btnCloseSectorBoardRight" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-main)] font-semibold">← 返回K線圖</button>
           </div>
         </div>
 
+        <div id="sectorSubgroupBar" class="hidden px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-panel)]/70 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0"></div>
+        <div id="sectorCustomWatchBar" class="hidden px-3 py-1.5 border-b border-[var(--border)] bg-amber-500/5 flex flex-wrap items-center gap-2 text-[11px] shrink-0">
+          <input id="customWatchAddInput" type="text" placeholder="輸入代號或中文股名加入（支援多檔逗號分隔，如 2330,2603,長榮）" class="w-64 sm:w-80 bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-amber-400" />
+          <button id="btnCustomWatchAdd" type="button" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 transition">＋加入個股</button>
+          <span class="text-[10.5px] text-[var(--text-muted)]">也可在任一族群列左側按「☆」快速加入目前自選族群</span>
+        </div>
+
         <div class="flex-1 overflow-auto">
           <table class="w-full text-left border-collapse text-[11.5px] tabular">
             <thead class="sticky top-0 z-10 bg-[var(--bg-panel)] border-b border-[var(--border)] text-[var(--text-muted)] select-none">
               <tr>
-                <th class="px-3 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="code">代號</th>
-                <th class="px-3 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="name">名稱</th>
-                <th class="px-2 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="exchange">市場</th>
-                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="price">現價</th>
-                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="chg">漲跌</th>
-                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="chgPct">漲跌幅%</th>
-                <th class="px-3 py-2 text-right hidden sm:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="open">開盤</th>
-                <th class="px-3 py-2 text-right hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="high">最高</th>
-                <th class="px-3 py-2 text-right hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="low">最低</th>
-                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="volume">成交量(張)</th>
-                <th class="px-3 py-2 text-right hidden lg:table-cell">委買 / 委賣</th>
+                <th class="pl-2.5 pr-1 py-2 w-7 text-center whitespace-nowrap" title="加入／移出目前自選族群">★</th>
+                <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="code">代號</th>
+                <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="name">名稱 / 細分類</th>
+                <th class="px-2.5 py-2 text-center whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="candlePct" title="當日K棒形狀（盤中隨報價即時變化；點擊依實體漲跌幅排序）">當日K棒</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="price">現價</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="chg">漲跌</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="chgPct">漲跌幅%</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap hidden sm:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="open">開盤</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="high">最高</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="low">最低</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="volume">成交量(張)</th>
+                <th class="px-3 py-2 text-right whitespace-nowrap hidden lg:table-cell">委買 / 委賣</th>
               </tr>
             </thead>
             <tbody id="sectorQuotesTbody" class="divide-y divide-[var(--border)]"></tbody>
@@ -1133,6 +1142,9 @@
           loading: false,
           activeCat: '熱門核心題材',
           activeGroupId: '',
+          activeSubgroup: '',
+          watchGroups: [],
+          activeWatchGroupId: '',
           search: '',
           sortKey: 'chgPct',
           sortDir: 'desc',
@@ -2299,21 +2311,185 @@
       // ============================================================
       // 5B. SECTOR / GROUP QUOTE BOARD ENGINE
       // ============================================================
+      const WATCH_GROUPS_STORAGE_KEY = 'txf_wb_watch_groups_v1';
+
+      function loadWatchGroupsFromStorage() {
+        try {
+          const raw = localStorage.getItem(WATCH_GROUPS_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length) {
+              state.sectorBoard.watchGroups = parsed.map(g => ({
+                id: String(g.id || ('CUSTOM:' + Date.now())),
+                name: String(g.name || '我的自選').slice(0, 24),
+                codes: Array.isArray(g.codes) ? [...new Set(g.codes.map(c => String(c).trim().toUpperCase()).filter(Boolean))] : [],
+                subgroups: Array.isArray(g.subgroups) ? g.subgroups : []
+              }));
+              if (!state.sectorBoard.activeWatchGroupId && state.sectorBoard.watchGroups[0]) {
+                state.sectorBoard.activeWatchGroupId = state.sectorBoard.watchGroups[0].id;
+              }
+              return;
+            }
+          }
+        } catch (e) {}
+        state.sectorBoard.watchGroups = [
+          { id: 'CUSTOM:default', name: '我的觀察清單', codes: ['2330', '2454', '2603', '3017', '3661'], subgroups: [] }
+        ];
+        state.sectorBoard.activeWatchGroupId = 'CUSTOM:default';
+      }
+
+      function saveWatchGroupsToStorage() {
+        try {
+          localStorage.setItem(WATCH_GROUPS_STORAGE_KEY, JSON.stringify(state.sectorBoard.watchGroups));
+        } catch (e) {}
+      }
+
+      function getActiveWatchGroupForStar() {
+        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
+        const cur = getActiveSectorGroup();
+        if (cur && cur.isCustom) return cur;
+        return state.sectorBoard.watchGroups.find(g => g.id === state.sectorBoard.activeWatchGroupId) || state.sectorBoard.watchGroups[0];
+      }
+
+      function toggleStockInWatchGroup(code, explicitTargetId = '') {
+        const wg = explicitTargetId
+          ? state.sectorBoard.watchGroups.find(g => g.id === explicitTargetId)
+          : getActiveWatchGroupForStar();
+        if (!wg) return;
+        const idx = wg.codes.indexOf(code);
+        const s = state.sectorBoard.data?.stocks?.[code];
+        const sName = s ? `${code} ${s[1]}` : code;
+        if (idx >= 0) {
+          wg.codes.splice(idx, 1);
+          if (Array.isArray(wg.subgroups)) {
+            wg.subgroups.forEach(sg => { sg.codes = (sg.codes || []).filter(c => c !== code); });
+            wg.subgroups = wg.subgroups.filter(sg => sg.codes && sg.codes.length);
+          }
+          showToast(`已從「${wg.name}」移除 ${sName}`);
+        } else {
+          wg.codes.push(code);
+          showToast(`已加入「${wg.name}」：${sName}`);
+        }
+        saveWatchGroupsToStorage();
+        renderSectorGroupList();
+        renderSectorSubgroupBar();
+        renderSectorQuotesTable();
+      }
+
+      function createNewWatchGroup() {
+        const raw = window.prompt('請輸入新的自選族群名稱（例如：海運飆股、AI散熱名單）：', '');
+        if (!raw) return;
+        const name = raw.trim().slice(0, 24);
+        if (!name) return;
+        const newGrp = { id: 'CUSTOM:' + Date.now(), name, codes: [], subgroups: [] };
+        state.sectorBoard.watchGroups.push(newGrp);
+        state.sectorBoard.activeWatchGroupId = newGrp.id;
+        state.sectorBoard.activeCat = '自選族群';
+        state.sectorBoard.activeGroupId = newGrp.id;
+        state.sectorBoard.activeSubgroup = '';
+        saveWatchGroupsToStorage();
+        renderSectorCategoryTabs();
+        renderSectorGroupList();
+        refreshActiveSectorQuotes();
+        showToast(`已新增自選族群「${name}」`);
+      }
+
+      function copyActiveGroupToWatchlist() {
+        const grp = getActiveSectorGroup();
+        if (!grp) return;
+        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
+        const exists = state.sectorBoard.watchGroups.some(g => g.name === grp.name);
+        const copyName = exists ? `${grp.name.slice(0, 18)}(自選)` : grp.name.slice(0, 24);
+        const newGrp = {
+          id: 'CUSTOM:' + Date.now(),
+          name: copyName,
+          codes: [...grp.codes],
+          subgroups: Array.isArray(grp.subgroups)
+            ? grp.subgroups.map(sg => ({ name: sg.name, codes: [...sg.codes] }))
+            : []
+        };
+        state.sectorBoard.watchGroups.push(newGrp);
+        state.sectorBoard.activeWatchGroupId = newGrp.id;
+        state.sectorBoard.activeCat = '自選族群';
+        state.sectorBoard.activeGroupId = newGrp.id;
+        state.sectorBoard.activeSubgroup = '';
+        saveWatchGroupsToStorage();
+        renderSectorCategoryTabs();
+        renderSectorGroupList();
+        refreshActiveSectorQuotes();
+        showToast(`已將「${grp.name}」複製至 ⭐ 自選族群`);
+      }
+
+      function addInputsToCurrentWatchGroup(rawText) {
+        const grp = getActiveSectorGroup();
+        if (!grp || !grp.isCustom) return;
+        const tokens = String(rawText || '').split(/[\s,，、;；]+/).map(t => t.trim()).filter(Boolean);
+        if (!tokens.length) return;
+        const stocksMap = state.sectorBoard.data?.stocks || {};
+        const added = [];
+        tokens.forEach(tok => {
+          const resolved = resolveStockQuery(tok);
+          if (resolved && stocksMap[resolved] && !grp.codes.includes(resolved)) {
+            grp.codes.push(resolved);
+            added.push(`${resolved} ${stocksMap[resolved][1]}`);
+          } else if (/^[0-9A-Z]{4,6}$/.test(tok.toUpperCase()) && stocksMap[tok.toUpperCase()] && !grp.codes.includes(tok.toUpperCase())) {
+            const c = tok.toUpperCase();
+            grp.codes.push(c);
+            added.push(`${c} ${stocksMap[c][1]}`);
+          }
+        });
+        if (!added.length) {
+          showToast('找不到符合的台股代號或名稱（或已在自選清單中）');
+          return;
+        }
+        saveWatchGroupsToStorage();
+        const inp = document.getElementById('customWatchAddInput');
+        if (inp) inp.value = '';
+        renderSectorGroupList();
+        renderSectorSubgroupBar();
+        refreshActiveSectorQuotes();
+        showToast(`已加入 ${added.slice(0, 3).join('、')}${added.length > 3 ? ` 等 ${added.length} 檔` : ''}`);
+      }
+
+      function renderDailyCandleSvg(o, h, l, c, chg) {
+        if (!Number.isFinite(o) || !Number.isFinite(c) || c <= 0) {
+          return '<span class="text-[var(--text-dim)]">—</span>';
+        }
+        const hi = Number.isFinite(h) && h > 0 ? Math.max(h, o, c) : Math.max(o, c);
+        const lo = Number.isFinite(l) && l > 0 ? Math.min(l, o, c) : Math.min(o, c);
+        const isUp = c > o || (c === o && (chg || 0) > 0);
+        const isDown = c < o || (c === o && (chg || 0) < 0);
+        const color = isUp ? '#ef4444' : (isDown ? '#22c55e' : '#cbd5e1');
+        const range = hi - lo;
+        const tip = `開 ${o} · 高 ${hi} · 低 ${lo} · 現 ${c}`;
+        if (range <= 1e-9) {
+          const yBar = (chg || 0) > 0 ? 5 : ((chg || 0) < 0 ? 21 : 13);
+          return `<svg width="22" height="28" viewBox="0 0 22 28" class="inline-block align-middle" aria-label="${tip}"><title>${tip}</title><rect x="5" y="${yBar}" width="12" height="3" rx="1" fill="${color}" /></svg>`;
+        }
+        const yOf = (p) => 2 + ((hi - p) / range) * 24;
+        const yTop = yOf(Math.max(o, c));
+        const yBot = yOf(Math.min(o, c));
+        const bodyH = Math.max(2.5, yBot - yTop);
+        return `<svg width="22" height="28" viewBox="0 0 22 28" class="inline-block align-middle" aria-label="${tip}"><title>${tip}</title><line x1="11" y1="${yOf(hi).toFixed(1)}" x2="11" y2="${yOf(lo).toFixed(1)}" stroke="${color}" stroke-width="1.6" stroke-linecap="round" /><rect x="6.5" y="${yTop.toFixed(1)}" width="9" height="${bodyH.toFixed(1)}" rx="1.2" fill="${color}" /></svg>`;
+      }
+
       async function loadMarketGroupsData() {
+        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
         if (state.sectorBoard.data) return state.sectorBoard.data;
         if (state.sectorBoard.loading) return null;
         state.sectorBoard.loading = true;
         try {
-          const res = await fetch('/data/market_groups.json', { cache: 'default' });
+          const res = await fetch('/data/market_groups.json?v=20261204_subgroups', { cache: 'default' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const json = await res.json();
           state.sectorBoard.data = json;
           if (!state.sectorBoard.activeGroupId && json.categories && json.categories['熱門核心題材']?.length) {
             state.sectorBoard.activeCat = '熱門核心題材';
             state.sectorBoard.activeGroupId = json.categories['熱門核心題材'][0].id;
+            state.sectorBoard.activeSubgroup = '';
           }
           const metaEl = document.getElementById('sectorMetaCount');
-          if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · 涵蓋 ${fmtNum(json.total_stocks)} 檔台股`;
+          if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · ${json.subgrouped_groups || 0} 組含細分 · ${fmtNum(json.total_stocks)} 檔`;
           if (state.sectorBoard.open) {
             renderSectorCategoryTabs();
             renderSectorGroupList();
@@ -2330,26 +2506,38 @@
       }
 
       function getAllGroupsFlat() {
+        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
+        const list = state.sectorBoard.watchGroups.map(g => ({ catName: '自選族群', isCustom: true, ...g }));
         const data = state.sectorBoard.data;
-        if (!data || !data.categories) return [];
-        const list = [];
-        Object.entries(data.categories).forEach(([catName, groups]) => {
-          groups.forEach(g => list.push({ catName, ...g }));
-        });
+        if (data && data.categories) {
+          Object.entries(data.categories).forEach(([catName, groups]) => {
+            groups.forEach(g => list.push({ catName, isCustom: false, ...g }));
+          });
+        }
         return list;
       }
 
       function getActiveSectorGroup() {
         const all = getAllGroupsFlat();
-        return all.find(g => g.id === state.sectorBoard.activeGroupId) || all[0] || null;
+        return all.find(g => g.id === state.sectorBoard.activeGroupId) || all.find(g => !g.isCustom) || all[0] || null;
+      }
+
+      function getVisibleGroupCodes(grp) {
+        if (!grp) return [];
+        if (state.sectorBoard.activeSubgroup && Array.isArray(grp.subgroups)) {
+          const sub = grp.subgroups.find(s => s.name === state.sectorBoard.activeSubgroup);
+          if (sub && Array.isArray(sub.codes)) return sub.codes;
+        }
+        return grp.codes || [];
       }
 
       function renderSectorCategoryTabs() {
         const el = document.getElementById('sectorCategoryTabs');
         const data = state.sectorBoard.data;
         if (!el || !data) return;
-        const cats = [...Object.keys(data.categories), '全部'];
+        const cats = ['自選族群', ...Object.keys(data.categories), '全部'];
         const shortLabels = {
+          '自選族群': '⭐ 自選',
           '熱門核心題材': '熱門題材',
           '電子細分產業': '電子產業',
           '概念族群': '概念股',
@@ -2363,12 +2551,26 @@
           const btn = document.createElement('button');
           const active = state.sectorBoard.activeCat === cat;
           btn.type = 'button';
-          btn.className = active
-            ? 'px-2 py-0.5 rounded bg-sky-400 text-slate-950 font-bold'
-            : 'px-2 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-hover)]';
+          if (cat === '自選族群') {
+            btn.className = active
+              ? 'px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-bold'
+              : 'px-2 py-0.5 rounded border border-amber-400/50 text-amber-300 hover:bg-amber-500/15 font-semibold';
+          } else {
+            btn.className = active
+              ? 'px-2 py-0.5 rounded bg-sky-400 text-slate-950 font-bold'
+              : 'px-2 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-hover)]';
+          }
           btn.textContent = shortLabels[cat] || cat;
           btn.addEventListener('click', () => {
             state.sectorBoard.activeCat = cat;
+            if (cat === '自選族群' && state.sectorBoard.watchGroups.length) {
+              const cur = getActiveSectorGroup();
+              if (!cur || !cur.isCustom) {
+                state.sectorBoard.activeGroupId = state.sectorBoard.activeWatchGroupId || state.sectorBoard.watchGroups[0].id;
+                state.sectorBoard.activeSubgroup = '';
+                refreshActiveSectorQuotes();
+              }
+            }
             renderSectorCategoryTabs();
             renderSectorGroupList();
           });
@@ -2380,17 +2582,21 @@
         const el = document.getElementById('sectorGroupList');
         const data = state.sectorBoard.data;
         if (!el || !data) return;
+        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
         const q = state.sectorBoard.search.trim().toUpperCase();
         let groups = [];
         if (state.sectorBoard.activeCat === '全部' || q) {
           groups = getAllGroupsFlat();
+        } else if (state.sectorBoard.activeCat === '自選族群') {
+          groups = state.sectorBoard.watchGroups.map(g => ({ catName: '自選族群', isCustom: true, ...g }));
         } else {
-          groups = (data.categories[state.sectorBoard.activeCat] || []).map(g => ({ catName: state.sectorBoard.activeCat, ...g }));
+          groups = (data.categories[state.sectorBoard.activeCat] || []).map(g => ({ catName: state.sectorBoard.activeCat, isCustom: false, ...g }));
         }
 
         if (q) {
           groups = groups.filter(g => {
             if (g.name.toUpperCase().includes(q) || g.catName.toUpperCase().includes(q)) return true;
+            if (Array.isArray(g.subgroups) && g.subgroups.some(sg => sg.name.toUpperCase().includes(q))) return true;
             return g.codes.some(code => {
               const s = data.stocks[code];
               return code.includes(q) || (s && s[1].toUpperCase().includes(q));
@@ -2399,29 +2605,132 @@
         }
 
         el.innerHTML = '';
+        if (state.sectorBoard.activeCat === '自選族群' && !q) {
+          const addBtn = document.createElement('button');
+          addBtn.type = 'button';
+          addBtn.className = 'w-full mb-1.5 px-2.5 py-1.5 rounded border border-dashed border-amber-400/60 text-amber-300 hover:bg-amber-500/15 font-semibold text-center transition';
+          addBtn.textContent = '＋ 新增自選族群';
+          addBtn.addEventListener('click', createNewWatchGroup);
+          el.appendChild(addBtn);
+        }
+
         if (!groups.length) {
-          el.innerHTML = '<div class="text-center text-[var(--text-dim)] py-6">找不到符合條件的族群或個股</div>';
+          el.innerHTML += '<div class="text-center text-[var(--text-dim)] py-6">找不到符合條件的族群或個股</div>';
           return;
         }
 
-        groups.slice(0, 150).forEach(g => {
+        groups.slice(0, 160).forEach(g => {
           const active = g.id === state.sectorBoard.activeGroupId;
+          const rowWrap = document.createElement('div');
+          rowWrap.className = 'flex items-center gap-1';
+
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = active
-            ? 'w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 font-semibold text-left'
-            : 'w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-main)] text-left';
+            ? 'flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 font-semibold text-left'
+            : 'flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-main)] text-left';
+          const hasSubTag = !g.isCustom && Array.isArray(g.subgroups) && g.subgroups.length > 0;
           btn.innerHTML = `
-            <span class="truncate pr-2">${g.name}${(state.sectorBoard.activeCat === '全部' || q) ? ` <span class="text-[9.5px] text-[var(--text-dim)]">${g.catName}</span>` : ''}</span>
-            <span class="px-1.5 py-0.2 rounded text-[10px] tabular ${active ? 'bg-sky-400/25 text-sky-200' : 'bg-black/25 text-[var(--text-muted)]'}">${g.codes.length}</span>
+            <span class="truncate pr-1.5">${g.isCustom ? '⭐ ' : ''}${g.name}${hasSubTag ? ` <span class="text-[9px] text-amber-300/80">(${g.subgroups.length}類)</span>` : ''}${(state.sectorBoard.activeCat === '全部' || q) ? ` <span class="text-[9.5px] text-[var(--text-dim)]">${g.catName}</span>` : ''}</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] tabular shrink-0 ${active ? 'bg-sky-400/25 text-sky-200' : 'bg-black/25 text-[var(--text-muted)]'}">${g.codes.length}</span>
           `;
           btn.addEventListener('click', () => {
             state.sectorBoard.activeGroupId = g.id;
+            state.sectorBoard.activeSubgroup = '';
+            if (g.isCustom) state.sectorBoard.activeWatchGroupId = g.id;
             renderSectorGroupList();
             refreshActiveSectorQuotes();
           });
-          el.appendChild(btn);
+          rowWrap.appendChild(btn);
+
+          if (g.isCustom && state.sectorBoard.activeCat === '自選族群') {
+            const renBtn = document.createElement('button');
+            renBtn.type = 'button';
+            renBtn.title = '重新命名';
+            renBtn.className = 'px-1.5 py-1 rounded text-[10px] text-[var(--text-muted)] hover:text-amber-300 hover:bg-[var(--bg-hover)] shrink-0';
+            renBtn.textContent = '✎';
+            renBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const next = window.prompt('請輸入新的族群名稱：', g.name);
+              if (next && next.trim()) {
+                const target = state.sectorBoard.watchGroups.find(w => w.id === g.id);
+                if (target) {
+                  target.name = next.trim().slice(0, 24);
+                  saveWatchGroupsToStorage();
+                  renderSectorGroupList();
+                  refreshActiveSectorQuotes();
+                }
+              }
+            });
+            rowWrap.appendChild(renBtn);
+
+            if (state.sectorBoard.watchGroups.length > 1) {
+              const delBtn = document.createElement('button');
+              delBtn.type = 'button';
+              delBtn.title = '刪除此自選族群';
+              delBtn.className = 'px-1.5 py-1 rounded text-[10px] text-[var(--text-muted)] hover:text-red-400 hover:bg-[var(--bg-hover)] shrink-0';
+              delBtn.textContent = '✕';
+              delBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                state.sectorBoard.watchGroups = state.sectorBoard.watchGroups.filter(w => w.id !== g.id);
+                if (state.sectorBoard.activeGroupId === g.id) {
+                  state.sectorBoard.activeGroupId = state.sectorBoard.watchGroups[0].id;
+                  state.sectorBoard.activeWatchGroupId = state.sectorBoard.activeGroupId;
+                }
+                saveWatchGroupsToStorage();
+                renderSectorGroupList();
+                refreshActiveSectorQuotes();
+              });
+              rowWrap.appendChild(delBtn);
+            }
+          }
+
+          el.appendChild(rowWrap);
         });
+      }
+
+      function renderSectorSubgroupBar() {
+        const bar = document.getElementById('sectorSubgroupBar');
+        const customBar = document.getElementById('sectorCustomWatchBar');
+        const copyBtn = document.getElementById('btnCopyToWatchGroup');
+        const grp = getActiveSectorGroup();
+        if (!bar) return;
+
+        if (customBar) {
+          customBar.classList.toggle('hidden', !(grp && grp.isCustom));
+        }
+        if (copyBtn) {
+          copyBtn.textContent = (grp && grp.isCustom) ? '＋複製一份' : '＋複製到自選';
+        }
+
+        const subs = grp && Array.isArray(grp.subgroups) ? grp.subgroups : [];
+        if (!subs.length) {
+          bar.classList.add('hidden');
+          bar.innerHTML = '';
+          return;
+        }
+        bar.classList.remove('hidden');
+        bar.innerHTML = '<span class="text-[10.5px] font-semibold text-[var(--text-muted)] mr-1">細分種類：</span>';
+
+        const mkPill = (label, cnt, subName) => {
+          const active = state.sectorBoard.activeSubgroup === subName;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = active
+            ? 'px-2.5 py-0.5 rounded-full bg-indigo-500 text-white font-bold shadow-sm transition'
+            : 'px-2.5 py-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-indigo-400/60 transition';
+          b.textContent = `${label} (${cnt})`;
+          b.addEventListener('click', () => {
+            state.sectorBoard.activeSubgroup = subName;
+            renderSectorSubgroupBar();
+            renderSectorQuotesTable();
+            if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+          });
+          bar.appendChild(b);
+        };
+
+        mkPill('全部', grp.codes.length, '');
+        subs.forEach(sg => mkPill(sg.name, sg.codes.length, sg.name));
       }
 
       async function refreshActiveSectorQuotes() {
@@ -2429,13 +2738,18 @@
         const data = state.sectorBoard.data;
         if (!grp || !data) return;
 
+        const visibleCodes = getVisibleGroupCodes(grp);
         document.getElementById('sectorActiveTitle').textContent = `${grp.catName} · ${grp.name}`;
-        document.getElementById('sectorActiveBadge').textContent = `${grp.codes.length} 檔`;
+        document.getElementById('sectorActiveBadge').textContent = state.sectorBoard.activeSubgroup
+          ? `${state.sectorBoard.activeSubgroup} ${visibleCodes.length} 檔`
+          : `${grp.codes.length} 檔`;
+        renderSectorSubgroupBar();
         renderSectorQuotesTable();
         if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
 
         if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
-        const channels = grp.codes.slice(0, 120).map(code => {
+        const targetCodes = (visibleCodes.length ? visibleCodes : grp.codes).slice(0, 120);
+        const channels = targetCodes.map(code => {
           const s = data.stocks[code];
           const prefix = (s && s[2] === 1) ? 'otc' : 'tse';
           return `${prefix}_${code}.tw`;
@@ -2464,23 +2778,57 @@
         const data = state.sectorBoard.data;
         if (!tbody || !grp || !data) return;
 
+        const visibleCodes = getVisibleGroupCodes(grp);
+        const badgeEl = document.getElementById('sectorActiveBadge');
+        if (badgeEl) {
+          badgeEl.textContent = state.sectorBoard.activeSubgroup
+            ? `${state.sectorBoard.activeSubgroup} ${visibleCodes.length} 檔`
+            : `${grp.codes.length} 檔`;
+        }
+
+        const codeSubMap = {};
+        if (Array.isArray(grp.subgroups)) {
+          grp.subgroups.forEach(sg => {
+            (sg.codes || []).forEach(c => {
+              if (!codeSubMap[c]) codeSubMap[c] = sg.name;
+            });
+          });
+        }
+
+        const starWg = getActiveWatchGroupForStar();
+        const starSet = new Set(starWg ? starWg.codes : []);
+
         const qFilter = state.sectorBoard.search.trim().toUpperCase();
-        const rows = grp.codes.map(code => {
-          const base = data.stocks[code] || [code, code, 0, null, ''];
+        const rows = visibleCodes.map(code => {
+          const base = data.stocks[code] || [code, code, 0, null, '', null, null, null, null];
           const live = state.sectorBoard.quotes[code];
-          const price = live ? live.price : (base[3] !== null ? Number(base[3]) : null);
-          const chg = live ? live.chg : null;
-          const chgPct = live ? live.chgPct : null;
+          const price = live ? Number(live.price) : (base[3] !== null && base[3] !== undefined ? Number(base[3]) : null);
+          const open = live?.open ?? (base[5] !== null && base[5] !== undefined ? Number(base[5]) : null);
+          const high = live?.high ?? (base[6] !== null && base[6] !== undefined ? Number(base[6]) : null);
+          const low = live?.low ?? (base[7] !== null && base[7] !== undefined ? Number(base[7]) : null);
+          const prevClose = live?.refPrice ?? (base[8] !== null && base[8] !== undefined ? Number(base[8]) : null);
+
+          let chg = live && live.chg !== null && live.chg !== undefined ? Number(live.chg) : null;
+          let chgPct = live && live.chgPct !== null && live.chgPct !== undefined ? Number(live.chgPct) : null;
+          if (chg === null && price !== null && prevClose > 0) {
+            chg = roundForSymbol(price - prevClose, 'STK:' + code);
+            chgPct = Math.round(((price - prevClose) / prevClose) * 10000) / 100;
+          }
+          const candlePct = (price !== null && open > 0) ? ((price - open) / open) * 100 : chgPct;
+
           return {
             code,
             name: live?.name || base[1] || code,
             exchange: live?.exchange || (base[2] === 1 ? '上櫃' : '上市'),
+            subName: codeSubMap[code] || '',
+            inWatch: starSet.has(code),
             price,
             chg,
             chgPct,
-            open: live?.open ?? null,
-            high: live?.high ?? null,
-            low: live?.low ?? null,
+            candlePct,
+            open,
+            high,
+            low,
             volume: live?.volume ?? null,
             bid1: live?.bid1 ?? null,
             ask1: live?.ask1 ?? null,
@@ -2505,9 +2853,10 @@
           if (pctCnt > 0) {
             const avg = pctSum / pctCnt;
             const avgCls = avg > 0 ? 'text-red-400' : (avg < 0 ? 'text-emerald-400' : '');
-            statsEl.innerHTML = `<span class="text-red-400 font-semibold">漲 ${upCnt}</span> · 平 ${flatCnt} · <span class="text-emerald-400 font-semibold">跌 ${downCnt}</span> · 均幅 <span class="font-semibold ${avgCls}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>${state.sectorBoard.lastFetchStr ? ` · ${state.sectorBoard.lastFetchStr}` : ''}`;
+            const srcMode = state.sectorBoard.lastFetchStr ? state.sectorBoard.lastFetchStr : (rows[0]?.lastDate || '');
+            statsEl.innerHTML = `<span class="text-red-400 font-semibold">漲 ${upCnt}</span> · 平 ${flatCnt} · <span class="text-emerald-400 font-semibold">跌 ${downCnt}</span> · 均幅 <span class="font-semibold ${avgCls}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>${srcMode ? ` · ${srcMode}` : ''}`;
           } else {
-            statsEl.textContent = '顯示最新收盤參考價（於正式網站可即時同步盤中五檔漲跌）';
+            statsEl.textContent = grp.isCustom && !rows.length ? '目前自選族群尚無個股，請上方輸入代號加入' : '等待最新報價載入中';
           }
         }
 
@@ -2522,34 +2871,57 @@
           return (va - vb) * dir;
         });
 
-        const fmtStk = (v) => (v === null || v === undefined) ? '—' : fmtPrice(v, 'STK:' + '0000');
         let html = '';
-        rows.forEach(r => {
-          const isMatch = qFilter && (r.code.includes(qFilter) || r.name.toUpperCase().includes(qFilter));
-          const cCls = r.chg > 0 ? 'text-red-400' : (r.chg < 0 ? 'text-emerald-400' : 'text-[var(--text-main)]');
-          const pTxt = r.price !== null ? fmtPrice(r.price, 'STK:' + r.code) : '—';
-          const cTxt = r.chg !== null ? `${r.chg > 0 ? '+' : ''}${fmtPrice(r.chg, 'STK:' + r.code)}` : '—';
-          const pctTxt = r.chgPct !== null ? `${r.chgPct > 0 ? '+' : ''}${r.chgPct.toFixed(2)}%` : '—';
-          html += `
-            <tr data-code="${r.code}" class="cursor-pointer hover:bg-sky-500/10 transition ${isMatch ? 'bg-amber-400/10' : ''}">
-              <td class="px-3 py-2 font-mono font-semibold text-sky-300">${r.code}</td>
-              <td class="px-3 py-2 font-medium text-[var(--text-main)]">${r.name}</td>
-              <td class="px-2 py-2 text-[10.5px] text-[var(--text-muted)]">${r.exchange}</td>
-              <td class="px-3 py-2 text-right font-bold ${cCls}">${pTxt}</td>
-              <td class="px-3 py-2 text-right font-semibold ${cCls}">${cTxt}</td>
-              <td class="px-3 py-2 text-right font-semibold ${cCls}">${pctTxt}</td>
-              <td class="px-3 py-2 text-right hidden sm:table-cell text-[var(--text-muted)]">${r.open !== null ? fmtPrice(r.open, 'STK:' + r.code) : '—'}</td>
-              <td class="px-3 py-2 text-right hidden md:table-cell text-red-400/90">${r.high !== null ? fmtPrice(r.high, 'STK:' + r.code) : '—'}</td>
-              <td class="px-3 py-2 text-right hidden md:table-cell text-emerald-400/90">${r.low !== null ? fmtPrice(r.low, 'STK:' + r.code) : '—'}</td>
-              <td class="px-3 py-2 text-right text-[var(--text-main)]">${r.volume !== null ? fmtNum(r.volume) : '—'}</td>
-              <td class="px-3 py-2 text-right hidden lg:table-cell text-[10.5px]">
-                <span class="text-red-400">${r.bid1 !== null ? fmtPrice(r.bid1, 'STK:' + r.code) : '—'}</span>
-                <span class="text-[var(--text-dim)] mx-0.5">/</span>
-                <span class="text-emerald-400">${r.ask1 !== null ? fmtPrice(r.ask1, 'STK:' + r.code) : '—'}</span>
-              </td>
-            </tr>`;
-        });
+        if (!rows.length) {
+          html = `<tr><td colspan="12" class="px-4 py-10 text-center text-[var(--text-dim)]">此族群目前沒有成員，可在上方輸入台股代號（例如 2330, 2603）或在其他族群按「☆」加入觀察</td></tr>`;
+        } else {
+          rows.forEach(r => {
+            const isMatch = qFilter && (r.code.includes(qFilter) || r.name.toUpperCase().includes(qFilter));
+            const cCls = r.chg > 0 ? 'text-red-400' : (r.chg < 0 ? 'text-emerald-400' : 'text-[var(--text-main)]');
+            const pTxt = r.price !== null ? fmtPrice(r.price, 'STK:' + r.code) : '—';
+            const cTxt = r.chg !== null ? `${r.chg > 0 ? '+' : ''}${fmtPrice(r.chg, 'STK:' + r.code)}` : '—';
+            const pctTxt = r.chgPct !== null ? `${r.chgPct > 0 ? '+' : ''}${r.chgPct.toFixed(2)}%` : '—';
+            const subBadge = r.subName
+              ? `<span class="ml-1.5 px-1.5 py-0.2 rounded text-[9.5px] bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">${r.subName}</span>`
+              : '';
+            const starIcon = grp.isCustom ? '✕' : (r.inWatch ? '★' : '☆');
+            const starCls = grp.isCustom
+              ? 'text-[var(--text-dim)] hover:text-red-400'
+              : (r.inWatch ? 'text-amber-400' : 'text-[var(--text-dim)] hover:text-amber-300');
+            const candleSvg = renderDailyCandleSvg(r.open, r.high, r.low, r.price, r.chg);
+            html += `
+              <tr data-code="${r.code}" class="cursor-pointer hover:bg-sky-500/10 transition ${isMatch ? 'bg-amber-400/10' : ''}">
+                <td class="pl-2.5 pr-1 py-1.5 text-center">
+                  <button type="button" data-star="${r.code}" class="px-1 py-0.5 rounded text-xs ${starCls}" title="${grp.isCustom ? '從此自選移除' : '加入／移出自選族群'}">${starIcon}</button>
+                </td>
+                <td class="px-2.5 py-1.5">
+                  <span class="font-mono font-semibold text-sky-300">${r.code}</span>
+                  <span class="ml-1 text-[9.5px] text-[var(--text-dim)]">${r.exchange}</span>
+                </td>
+                <td class="px-2.5 py-1.5 font-medium text-[var(--text-main)] whitespace-nowrap">${r.name}${subBadge}</td>
+                <td class="px-2 py-1 text-center">${candleSvg}</td>
+                <td class="px-3 py-1.5 text-right font-bold ${cCls}">${pTxt}</td>
+                <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${cTxt}</td>
+                <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${pctTxt}</td>
+                <td class="px-3 py-1.5 text-right hidden sm:table-cell text-[var(--text-muted)]">${r.open !== null ? fmtPrice(r.open, 'STK:' + r.code) : '—'}</td>
+                <td class="px-3 py-1.5 text-right hidden md:table-cell text-red-400/90">${r.high !== null ? fmtPrice(r.high, 'STK:' + r.code) : '—'}</td>
+                <td class="px-3 py-1.5 text-right hidden md:table-cell text-emerald-400/90">${r.low !== null ? fmtPrice(r.low, 'STK:' + r.code) : '—'}</td>
+                <td class="px-3 py-1.5 text-right text-[var(--text-main)]">${r.volume !== null ? fmtNum(r.volume) : '—'}</td>
+                <td class="px-3 py-1.5 text-right hidden lg:table-cell text-[10.5px]">
+                  <span class="text-red-400">${r.bid1 !== null ? fmtPrice(r.bid1, 'STK:' + r.code) : '—'}</span>
+                  <span class="text-[var(--text-dim)] mx-0.5">/</span>
+                  <span class="text-emerald-400">${r.ask1 !== null ? fmtPrice(r.ask1, 'STK:' + r.code) : '—'}</span>
+                </td>
+              </tr>`;
+          });
+        }
         tbody.innerHTML = html;
+        tbody.querySelectorAll('button[data-star]').forEach(btn => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            toggleStockInWatchGroup(btn.dataset.star, grp.isCustom ? grp.id : '');
+          });
+        });
         tbody.querySelectorAll('tr[data-code]').forEach(tr => {
           tr.addEventListener('click', () => switchStockSymbol(tr.dataset.code));
         });
@@ -2611,8 +2983,9 @@
         }
         if (state.sectorBoard.open) {
           const grp = getActiveSectorGroup();
-          if (grp && Array.isArray(grp.codes) && grp.codes.length) {
-            sendShioajiWs({ type: 'subscribe_group', codes: grp.codes.slice(0, 40) });
+          const vis = getVisibleGroupCodes(grp);
+          if (vis.length) {
+            sendShioajiWs({ type: 'subscribe_group', codes: vis.slice(0, 40) });
           }
         }
       }
@@ -4095,6 +4468,16 @@
         document.getElementById('btnCloseSectorBoard').addEventListener('click', closeSectorBoard);
         document.getElementById('btnCloseSectorBoardRight').addEventListener('click', closeSectorBoard);
         document.getElementById('btnRefreshSector').addEventListener('click', refreshActiveSectorQuotes);
+        document.getElementById('btnCopyToWatchGroup').addEventListener('click', copyActiveGroupToWatchlist);
+        document.getElementById('btnCustomWatchAdd').addEventListener('click', () => {
+          addInputsToCurrentWatchGroup(document.getElementById('customWatchAddInput').value);
+        });
+        document.getElementById('customWatchAddInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            addInputsToCurrentWatchGroup(e.target.value);
+          }
+        });
         document.getElementById('chkSectorAutoRefresh').addEventListener('change', (e) => {
           state.sectorBoard.autoRefresh = e.target.checked;
         });
@@ -4110,7 +4493,7 @@
               state.sectorBoard.sortDir = state.sectorBoard.sortDir === 'desc' ? 'asc' : 'desc';
             } else {
               state.sectorBoard.sortKey = k;
-              state.sectorBoard.sortDir = (k === 'code' || k === 'name' || k === 'exchange') ? 'asc' : 'desc';
+              state.sectorBoard.sortDir = (k === 'code' || k === 'name') ? 'asc' : 'desc';
             }
             renderSectorQuotesTable();
           });
