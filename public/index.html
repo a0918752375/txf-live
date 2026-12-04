@@ -585,9 +585,10 @@
           <div id="sectorCategoryTabs" class="flex flex-wrap gap-1 text-[10px]"></div>
         </div>
         <div id="sectorGroupList" class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5 text-[11px]"></div>
+        <div id="sectorSidebarResizer" class="section-resizer border-t border-[var(--border)] bg-[#0f1623]" title="上下拖曳調整族群分類與即時排行的大小（雙擊恢復預設）"></div>
 
         <!-- Bottom Live Sector Leaderboard Dock -->
-        <div id="sectorRankDock" class="shrink-0 border-t border-[var(--border)] bg-[#0b1019] flex flex-col h-[225px] sm:h-[258px]">
+        <div id="sectorRankDock" class="shrink-0 border-t border-[var(--border)] bg-[#0b1019] flex flex-col" style="height: 258px;">
           <div class="px-2.5 py-1.5 border-b border-[var(--border)] bg-[#0f1623] flex items-center justify-between gap-1 shrink-0">
             <div class="flex items-center gap-1.5 min-w-0">
               <span class="font-bold text-[11px] text-amber-300 truncate">即時族群排行</span>
@@ -1218,6 +1219,12 @@
           rankScope: 'hot',
           rankMetric: 'avgPct',
           rankCollapsed: false,
+          rankHeight: (() => {
+            try {
+              const saved = parseInt(localStorage.getItem('txf_wb_rank_dock_h') || '', 10);
+              return Number.isFinite(saved) && saved >= 96 ? saved : 258;
+            } catch (e) { return 258; }
+          })(),
           serverRankings: {},
           rankTimer: null,
           rankRenderTimer: null,
@@ -3875,8 +3882,7 @@
         if (!listEl || !dockEl) return;
 
         const collapsed = !!state.sectorBoard.rankCollapsed;
-        dockEl.classList.toggle('h-[225px]', !collapsed);
-        dockEl.classList.toggle('sm:h-[258px]', !collapsed);
+        dockEl.style.height = collapsed ? 'auto' : `${Math.max(96, Number(state.sectorBoard.rankHeight) || 258)}px`;
         listEl.classList.toggle('hidden', collapsed);
         document.getElementById('rankMetricTabs')?.classList.toggle('hidden', collapsed);
         if (toggleBtn) toggleBtn.textContent = collapsed ? '▴' : '▾';
@@ -5763,6 +5769,53 @@
           state.sectorBoard.rankCollapsed = !state.sectorBoard.rankCollapsed;
           renderSectorRankDock();
         });
+        const sbResizer = document.getElementById('sectorSidebarResizer');
+        if (sbResizer) {
+          let dragging = false;
+          let startY = 0;
+          let startH = 258;
+          sbResizer.addEventListener('pointerdown', (ev) => {
+            ev.preventDefault();
+            const dock = document.getElementById('sectorRankDock');
+            const sidebar = document.getElementById('sectorLeftSidebar');
+            if (!dock || !sidebar) return;
+            if (state.sectorBoard.rankCollapsed) {
+              state.sectorBoard.rankCollapsed = false;
+              renderSectorRankDock();
+            }
+            dragging = true;
+            startY = ev.clientY;
+            startH = dock.getBoundingClientRect().height || state.sectorBoard.rankHeight || 258;
+            sbResizer.classList.add('dragging');
+            try { sbResizer.setPointerCapture(ev.pointerId); } catch (e) {}
+          });
+          sbResizer.addEventListener('pointermove', (ev) => {
+            if (!dragging) return;
+            const dock = document.getElementById('sectorRankDock');
+            const sidebar = document.getElementById('sectorLeftSidebar');
+            if (!dock || !sidebar) return;
+            const sbH = sidebar.getBoundingClientRect().height || 620;
+            const maxH = Math.max(140, Math.round(sbH - 135));
+            const nextH = Math.round(Math.max(96, Math.min(maxH, startH + (startY - ev.clientY))));
+            state.sectorBoard.rankHeight = nextH;
+            dock.style.height = `${nextH}px`;
+          });
+          const endSbResize = (ev) => {
+            if (!dragging) return;
+            dragging = false;
+            sbResizer.classList.remove('dragging');
+            try { sbResizer.releasePointerCapture(ev.pointerId); } catch (e) {}
+            try { localStorage.setItem('txf_wb_rank_dock_h', String(state.sectorBoard.rankHeight)); } catch (e) {}
+          };
+          sbResizer.addEventListener('pointerup', endSbResize);
+          sbResizer.addEventListener('pointercancel', endSbResize);
+          sbResizer.addEventListener('dblclick', () => {
+            state.sectorBoard.rankCollapsed = false;
+            state.sectorBoard.rankHeight = 258;
+            try { localStorage.removeItem('txf_wb_rank_dock_h'); } catch (e) {}
+            renderSectorRankDock();
+          });
+        }
         document.getElementById('sectorRankList').addEventListener('click', (ev) => {
           const rowBtn = ev.target.closest('button[data-rank-gid]');
           if (!rowBtn) return;
