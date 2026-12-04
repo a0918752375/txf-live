@@ -14,6 +14,7 @@ import json
 import os
 import threading
 import time
+import urllib.request
 import webbrowser
 from datetime import datetime, timezone
 from typing import Any
@@ -571,6 +572,15 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
     return app
 
 
+def _check_existing_bridge(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bridge-status", timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data.get("broker") == "Sinopac Shioaji"
+    except Exception:
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="永豐金 Shioaji 本機極速即時報價橋接伺服器")
     parser.add_argument("--port", type=int, default=8765)
@@ -578,6 +588,13 @@ def main():
     parser.add_argument("--sim", action="store_true", help="改用模擬環境 (simulation=True)")
     args = parser.parse_args()
 
+    if _check_existing_bridge(args.port):
+        print(f"偵測到永豐 Shioaji 橋接伺服器已在運作中：http://127.0.0.1:{args.port}/#stock", flush=True)
+        if not args.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{args.port}/#stock")
+        return
+
+    print("正在登入永豐金 Shioaji 並啟動極速即時看盤伺服器，請保持此視窗開啟...", flush=True)
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     bridge = ShioajiBridge(loop=loop, simulation=args.sim)
