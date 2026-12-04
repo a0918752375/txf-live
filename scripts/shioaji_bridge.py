@@ -59,11 +59,23 @@ class ShioajiBridge:
         self.error: str | None = None
         self.lock = threading.RLock()
         self.quote_cache: dict[str, dict[str, Any]] = {}
+        self.fut_cache: dict[str, dict[str, Any]] = {}
+        self.txf_target_code: str = ""
+        self.txf_subscribed = False
         self.primary_sub: str | None = None
         self.group_subs: list[str] = []
         self.active_tick_subs: set[str] = set()
         self.active_bidask_subs: set[str] = set()
         self.clients: dict[web.WebSocketResponse, dict[str, Any]] = {}
+
+    @staticmethod
+    def _extract_book_levels(prices: Any, vols: Any) -> list[dict[str, Any]]:
+        levels = []
+        for p, v in zip(prices or [], vols or []):
+            fp = float(p or 0)
+            if fp > 0:
+                levels.append({"price": fp, "vol": int(v or 0)})
+        return levels[:5]
 
     def _contract_meta(self, contract: Any) -> tuple[str, str, float]:
         ex_raw = str(getattr(contract, "exchange", "TSE"))
@@ -219,38 +231,113 @@ class ShioajiBridge:
             def _on_bidask(exchange, bidask):
                 try:
                     code = str(bidask.code)
-                    bids = []
-                    for p, v in zip(getattr(bidask, "bid_price", []) or [], getattr(bidask, "bid_volume", []) or []):
-                        fp = float(p or 0)
-                        if fp > 0:
-                            bids.append({"price": fp, "vol": int(v or 0)})
-                    asks = []
-                    for p, v in zip(getattr(bidask, "ask_price", []) or [], getattr(bidask, "ask_volume", []) or []):
-                        fp = float(p or 0)
-                        if fp > 0:
-                            asks.append({"price": fp, "vol": int(v or 0)})
+                    bids = self._extract_book_levels(getattr(bidask, "bid_price", None), getattr(bidask, "bid_volume", None))
+                    asks = self._extract_book_levels(getattr(bidask, "ask_price", None), getattr(bidask, "ask_volume", None))
                     t_str = self._fmt_time(getattr(bidask, "time", None))
 
                     prev = self.quote_cache.get(code)
                     if prev is not None:
                         if bids:
-                            prev["bids"] = bids[:5]
+                            prev["bids"] = bids
                             prev["bid1"] = bids[0]["price"]
                         if asks:
-                            prev["asks"] = asks[:5]
+                            prev["asks"] = asks
                             prev["ask1"] = asks[0]["price"]
 
                     payload = {
                         "type": "bidask",
                         "symbol": code,
-                        "bids": bids[:5],
-                        "asks": asks[:5],
+                        "bids": bids,
+                        "asks": asks,
                         "time": t_str,
                         "simtrade": bool(getattr(bidask, "simtrade", 0)),
                     }
                     self.loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(payload))
                 except Exception as exc:
                     print(f"[on_bidask 錯誤] {exc}", flush=True)
+
+            @api.on_tick_fop_v1()
+            def _on_tick_fop(exchange, tick):
+                try:
+                    code = str(tick.code)
+                    if self.txf_target_code and code != self.txf_target_code and not code.startswith("TXF"):
+                        return
+                    price = float(getattr(tick, "close", 0) or 0)
+                    if price <= 0:
+                        return
+                    prev = self.fut_cache.get("TXF", {})
+                    ref = float(prev.get("refPrice", 0) or price)
+                    open_p = float(getattr(tick, "open", 0) or prev.get("open", 0) or price)
+                    high_p = float(getattr(tick, "high", 0) or max(prev.get("high", price), price))
+                    low_p = float(getattr(tick, "low", 0) or min(prev.get("low", price), price))
+                    total_vol = int(getattr(tick, "total_volume", 0) or prev.get("volume", 0) or 0)
+                    vol = int(getattr(tick, "volume", 0) or 1)
+                    t_str = self._fmt_time(getattr(tick, "time", None))
+
+                    entry = dict(prev)
+                    entry.update(
+                        {
+                            "symbol": "TXF",
+                            "contractCode": code,
+                            "price": price,
+                            "refPrice": ref,
+                            "open": open_p,
+                            "high": high_p,
+                            "low": low_p,
+                            "volume": total_vol,
+                            "tickVol": vol,
+                            "time": t_str,
+                            "source": "永豐 Shioaji 期貨",
+                        }
+                    )
+                    self.fut_cache["TXF"] = entry
+                    payload = {
+                        "type": "fut_tick",
+                        "symbol": "TXF",
+                        "contractCode": code,
+                        "price": price,
+                        "vol": vol,
+                        "totalVol": total_vol,
+                        "open": open_p,
+                        "high": high_p,
+                        "low": low_p,
+                        "refPrice": ref,
+                        "time": t_str,
+                        "simtrade": bool(getattr(tick, "simtrade", 0)),
+                    }
+                    self.loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(payload))
+                except Exception as exc:
+                    print(f"[on_tick_fop 錯誤] {exc}", flush=True)
+
+            @api.on_bidask_fop_v1()
+            def _on_bidask_fop(exchange, bidask):
+                try:
+                    code = str(bidask.code)
+                    if self.txf_target_code and code != self.txf_target_code and not code.startswith("TXF"):
+                        return
+                    bids = self._extract_book_levels(getattr(bidask, "bid_price", None), getattr(bidask, "bid_volume", None))
+                    asks = self._extract_book_levels(getattr(bidask, "ask_price", None), getattr(bidask, "ask_volume", None))
+                    t_str = self._fmt_time(getattr(bidask, "time", None))
+
+                    prev = self.fut_cache.get("TXF")
+                    if prev is not None:
+                        if bids:
+                            prev["bids"] = bids
+                        if asks:
+                            prev["asks"] = asks
+
+                    payload = {
+                        "type": "fut_bidask",
+                        "symbol": "TXF",
+                        "contractCode": code,
+                        "bids": bids,
+                        "asks": asks,
+                        "time": t_str,
+                        "simtrade": bool(getattr(bidask, "simtrade", 0)),
+                    }
+                    self.loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(payload))
+                except Exception as exc:
+                    print(f"[on_bidask_fop 錯誤] {exc}", flush=True)
 
             self.ready = True
             self.error = None
@@ -366,6 +453,58 @@ class ShioajiBridge:
                         }
             return quotes
 
+    def subscribe_futures_sync(self) -> dict[str, Any] | None:
+        with self.lock:
+            if not self.ready or not self.api:
+                return None
+            txfr1 = getattr(self.api.Contracts.Futures.TXF, "TXFR1", None)
+            if txfr1 is None:
+                return None
+            target = str(getattr(txfr1, "target_code", "") or txfr1.code)
+            self.txf_target_code = target
+            contract = self.api.Contracts.Futures.TXF.get(target) or txfr1
+            if not self.txf_subscribed:
+                self.api.subscribe(contract, quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+                self.api.subscribe(contract, quote_type=sj.QuoteType.BidAsk, version=sj.QuoteVersion.v1)
+                self.txf_subscribed = True
+            snaps = self.api.snapshots([txfr1])
+            if snaps:
+                s = snaps[0]
+                close_p = float(getattr(s, "close", 0) or 0)
+                chg = float(getattr(s, "change_price", 0) or 0)
+                ref = float(getattr(txfr1, "reference", 0) or (close_p - chg))
+                prev = self.fut_cache.get("TXF", {})
+                buy_p = float(getattr(s, "buy_price", 0) or 0)
+                buy_v = int(getattr(s, "buy_volume", 0) or 0)
+                sell_p = float(getattr(s, "sell_price", 0) or 0)
+                sell_v = int(getattr(s, "sell_volume", 0) or 0)
+                bids = prev.get("bids") or ([{"price": buy_p, "vol": buy_v}] if buy_p > 0 else [])
+                asks = prev.get("asks") or ([{"price": sell_p, "vol": sell_v}] if sell_p > 0 else [])
+                ts_ns = int(getattr(s, "ts", 0) or 0)
+                t_str = (
+                    datetime.fromtimestamp(ts_ns / 1e9, timezone.utc).strftime("%H:%M:%S")
+                    if ts_ns > 1_000_000_000_000
+                    else datetime.now().strftime("%H:%M:%S")
+                )
+                entry = {
+                    "symbol": "TXF",
+                    "contractCode": target,
+                    "price": close_p,
+                    "refPrice": ref,
+                    "open": float(getattr(s, "open", 0) or close_p),
+                    "high": float(getattr(s, "high", 0) or close_p),
+                    "low": float(getattr(s, "low", 0) or close_p),
+                    "volume": int(getattr(s, "total_volume", 0) or 0),
+                    "tickVol": int(getattr(s, "volume", 0) or 1),
+                    "time": t_str,
+                    "source": "永豐 Shioaji 期貨",
+                    "bids": bids,
+                    "asks": asks,
+                }
+                self.fut_cache["TXF"] = entry
+                return entry
+            return self.fut_cache.get("TXF")
+
     async def broadcast(self, payload: dict[str, Any]):
         if not self.clients:
             return
@@ -376,6 +515,9 @@ class ShioajiBridge:
         for ws, prefs in list(self.clients.items()):
             primary = prefs.get("symbol")
             group = prefs.get("group", set())
+            fut = prefs.get("futures")
+            if kind in ("fut_tick", "fut_bidask") and fut != sym:
+                continue
             if kind == "bidask" and primary != sym:
                 continue
             if kind == "tick" and primary != sym and sym not in group:
@@ -489,10 +631,20 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=502)
 
+    async def handle_futures_quote(request: web.Request) -> web.Response:
+        sym = str(request.query.get("symbol", "TXF")).strip().upper()
+        if sym != "TXF" or not bridge.ready:
+            return await proxy_upstream(request)
+        loop = asyncio.get_running_loop()
+        entry = await loop.run_in_executor(None, bridge.subscribe_futures_sync)
+        if not entry or not entry.get("price"):
+            return await proxy_upstream(request)
+        return web.json_response(entry, headers={"Cache-Control": "no-store"})
+
     async def handle_ws(request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=25)
         await ws.prepare(request)
-        prefs: dict[str, Any] = {"symbol": bridge.primary_sub, "group": set()}
+        prefs: dict[str, Any] = {"symbol": bridge.primary_sub, "group": set(), "futures": None}
         bridge.clients[ws] = prefs
         loop = asyncio.get_running_loop()
         try:
@@ -510,7 +662,45 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
                 except Exception:
                     continue
                 mtype = data.get("type")
-                if mtype == "subscribe":
+                if mtype == "subscribe_futures":
+                    sym = str(data.get("symbol", "TXF")).strip().upper()
+                    if sym == "TXF":
+                        prefs["futures"] = "TXF"
+                        entry = await loop.run_in_executor(None, bridge.subscribe_futures_sync)
+                        if entry and entry.get("price"):
+                            await ws.send_str(
+                                json.dumps(
+                                    {
+                                        "type": "fut_tick",
+                                        "symbol": "TXF",
+                                        "contractCode": entry.get("contractCode", "TXFR1"),
+                                        "price": entry["price"],
+                                        "vol": entry.get("tickVol", 1),
+                                        "totalVol": entry.get("volume", 0),
+                                        "open": entry.get("open", entry["price"]),
+                                        "high": entry.get("high", entry["price"]),
+                                        "low": entry.get("low", entry["price"]),
+                                        "refPrice": entry.get("refPrice", entry["price"]),
+                                        "time": entry.get("time", ""),
+                                        "simtrade": False,
+                                    },
+                                    ensure_ascii=False,
+                                )
+                            )
+                            if entry.get("bids") or entry.get("asks"):
+                                await ws.send_str(
+                                    json.dumps(
+                                        {
+                                            "type": "fut_bidask",
+                                            "symbol": "TXF",
+                                            "bids": entry.get("bids", []),
+                                            "asks": entry.get("asks", []),
+                                            "time": entry.get("time", ""),
+                                        },
+                                        ensure_ascii=False,
+                                    )
+                                )
+                elif mtype == "subscribe":
                     sym = str(data.get("symbol", "")).strip().upper()
                     if sym:
                         prefs["symbol"] = sym
@@ -565,7 +755,7 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
     app.router.add_get("/api/stock-batch", handle_stock_batch)
     app.router.add_get("/api/stock-history", proxy_upstream)
     app.router.add_get("/api/history", proxy_upstream)
-    app.router.add_get("/api/quote", proxy_upstream)
+    app.router.add_get("/api/quote", handle_futures_quote)
     app.router.add_get("/api/intraday", proxy_upstream)
     app.router.add_get("/ws", handle_ws)
     app.router.add_static("/data/", path=os.path.join(PUBLIC_DIR, "data"), show_index=False)

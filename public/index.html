@@ -2181,6 +2181,7 @@
             loadRealIntraday(state.contract);
             loadRealHistory(state.contract);
             pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`, false, state.contract);
+            if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
           }
         }
       }
@@ -2538,6 +2539,8 @@
         if (!state.shioaji.enabled || !state.shioaji.wsConnected) return;
         if (isStockMode() && state.stockSymbol) {
           sendShioajiWs({ type: 'subscribe', symbol: state.stockSymbol });
+        } else if (!isStockMode() && state.contract === 'TXF') {
+          sendShioajiWs({ type: 'subscribe_futures', symbol: 'TXF' });
         }
         if (state.sectorBoard.open) {
           const grp = getActiveSectorGroup();
@@ -2610,6 +2613,36 @@
             if (Array.isArray(msg.asks) && msg.asks.length) state.live.asks = msg.asks;
             state.live.lastUpdateStr = msg.time || new Date().toTimeString().slice(0, 8);
             state.live.statusText = '⚡ 永豐 Shioaji 即時五檔';
+            updateLiveTickerUI();
+          }
+          return;
+        }
+        if (msg.type === 'fut_tick' && msg.symbol === 'TXF' && msg.price > 0) {
+          if (!isStockMode() && state.contract === 'TXF') {
+            const twNow = getTaiwanParts(Date.now());
+            state.live.session = (twNow.h >= 8 && twNow.h < 14) ? 'day' : 'night';
+            state.live.mode = 'proxy';
+            state.live.connectedLive = true;
+            state.live.statusText = '⚡ 永豐 Shioaji 期貨毫秒推播';
+            applyLiveTick(Number(msg.price), Number(msg.vol || 1), {
+              refPrice: Number(msg.refPrice || state.live.refPrice),
+              open: Number(msg.open || state.live.sessionOpen || msg.price),
+              high: Number(msg.high || msg.price),
+              low: Number(msg.low || msg.price),
+              totalVol: Number(msg.totalVol || state.live.sessionVol),
+              quoteTime: msg.time || '',
+              bids: state.live.bids,
+              asks: state.live.asks
+            });
+          }
+          return;
+        }
+        if (msg.type === 'fut_bidask' && msg.symbol === 'TXF') {
+          if (!isStockMode() && state.contract === 'TXF') {
+            if (Array.isArray(msg.bids) && msg.bids.length) state.live.bids = msg.bids;
+            if (Array.isArray(msg.asks) && msg.asks.length) state.live.asks = msg.asks;
+            state.live.lastUpdateStr = msg.time || new Date().toTimeString().slice(0, 8);
+            state.live.statusText = '⚡ 永豐 Shioaji 期貨五檔';
             updateLiveTickerUI();
           }
         }
@@ -2691,8 +2724,10 @@
           const marketOpen = isMarketTradingNow(stockMode);
 
           if (state.live.mode === 'proxy') {
-            if (stockMode && state.shioaji.enabled && state.shioaji.wsConnected) {
-              const targetTxt = marketOpen ? '⚡ 永豐 Shioaji 即時推播連線中' : '⚡ 永豐 Shioaji 已連線（盤後顯示最新收盤）';
+            if ((stockMode || activeContract === 'TXF') && state.shioaji.enabled && state.shioaji.wsConnected) {
+              const targetTxt = stockMode
+                ? (marketOpen ? '⚡ 永豐 Shioaji 即時推播連線中' : '⚡ 永豐 Shioaji 已連線（盤後顯示最新收盤）')
+                : (marketOpen ? '⚡ 永豐 Shioaji 期貨毫秒推播中' : '⚡ 永豐 Shioaji 期貨待命（休盤）');
               if (!state.live.statusText.includes('永豐 Shioaji')) {
                 state.live.statusText = targetTxt;
                 updateLiveTickerUI();
