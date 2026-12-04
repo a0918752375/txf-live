@@ -755,7 +755,7 @@
       </div>
       <div class="space-y-2 text-[var(--text-muted)] leading-relaxed">
         <p><strong class="text-[var(--text-main)]">真實歷史與基準行情</strong>：大台指（TXF）開機即載入最新群益 <code class="text-amber-400">TX00</code> 與期交所 <code class="text-amber-400">/api/intraday</code> 全盤 5 分 K，並於背景依年份分批補齊 <code class="text-amber-400">2001–2026</code> 共 25 年歷史 5 分 K（來源為 <code class="text-amber-400">TXFR1</code> 連續月歷史檔，自動聚合 60 分 K）；日／週／月線則載入 <code class="text-amber-400">2001–2026</code> 真實歷史日線（<code class="text-amber-400">/data/txf_1d.json</code> ＋ <code class="text-amber-400">/api/history</code>）並無縫銜接即時報價。（註：期交所夜盤於 2017 年 5 月上線，2017-05 前僅含日盤 K 棒）。</p>
-        <p><strong class="text-[var(--text-main)]">台股現貨模式（股票切換）</strong>：支援上市／上櫃個股與 ETF（可由清單選取或自行輸入股票代號），透過 <code class="text-sky-400">/api/stock-quote</code> 串接證交所 TWSE MIS 即時報價與五檔委買賣，並透過 <code class="text-sky-400">/api/stock-history</code> 載入近 60 日 5 分 K、2 年 60 分 K 與 10 年日／週／月線（成交量單位為張）。</p>
+        <p><strong class="text-[var(--text-main)]">台股現貨模式（股票切換）</strong>：支援全部上市／上櫃個股與 ETF（支援 256 個全市場族群報價與中文股名搜尋），透過 <code class="text-sky-400">/api/stock-quote</code> 與 <code class="text-sky-400">/api/stock-batch</code> 串接證交所 TWSE MIS 盤中即時報價與五檔委買賣，並透過 <code class="text-sky-400">/api/stock-history</code> 載入近 60 日 5 分 K、2 年 60 分 K 與 2000 年起完整 26 年日／週／月線（成交量單位為張）。</p>
         <p><strong class="text-[var(--text-main)]">開棒時間定義</strong>：K 棒時間標記採「開棒時間」，日盤以 08:45 為起點，夜盤以 15:00 為起點；支援 5分、60分、日、週、月週期切換。</p>
         <p><strong class="text-[var(--text-main)]">合約規格參考</strong>：大台 TXF 每點 NT$200（結算/維持保證金 519,000 / 538,000）、小台 MXF 每點 NT$50（129,750 / 134,500）、微台 TMF 每點 NT$10（25,950 / 26,900），最近月契約 TXFZ2026 到期日 2026-12-16。</p>
         <p><strong class="text-[var(--text-main)]">即時報價架構</strong>：正式部署至 Cloudflare Pages 時，前端透過同源 <code class="text-amber-400">/api/quote</code> Pages Function 轉發臺灣期貨交易所 MIS API 取得即時報價；於獨立預覽環境中則自動啟用基準模擬即時串流，方便體驗所有看盤功能。</p>
@@ -1477,6 +1477,7 @@
             state.live.sessionLow = roundForSymbol(Number(data.low || liveP), expectedContract);
           }
           state.live.connectedLive = true;
+          if (!state.live.userForcedSim && !isTest) state.live.mode = 'proxy';
           const closedMarket = !isMarketTradingNow(stockMode);
           state.live.statusText = closedMarket
             ? (stockMode ? `台股已收盤 · 顯示最新收盤報價 (${data.source || 'TWSE MIS'})` : `期貨休盤中 · 顯示最新收盤報價 (${data.source || 'TAIFEX MIS'})`)

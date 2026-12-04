@@ -21,18 +21,24 @@ function numOrNull(v) {
 
 async function fetchMisChunk(channels) {
   const exCh = channels.join('|');
-  const url = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0`;
-  const res = await fetch(url, {
-    headers: {
-      'Accept': 'application/json, text/plain, */*',
-      'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
-      'Referer': 'https://mis.twse.com.tw/stock/fibest.jsp',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const url = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=${encodeURIComponent(exCh)}&json=1&delay=0&_=${Date.now()}`;
+    const res = await fetch(url, {
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
+        'Referer': 'https://mis.twse.com.tw/stock/fibest.jsp',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      }
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const arr = Array.isArray(json?.msgArray) ? json.msgArray : [];
+      if (arr.length > 0) return arr;
     }
-  });
-  if (!res.ok) return [];
-  const json = await res.json();
-  return Array.isArray(json?.msgArray) ? json.msgArray : [];
+    if (attempt === 0) await new Promise(r => setTimeout(r, 150));
+  }
+  return [];
 }
 
 export async function onRequest(context) {
@@ -90,7 +96,7 @@ export async function onRequest(context) {
         const bid1 = firstLevel(item.b);
         const ask1 = firstLevel(item.a);
         const refPrice = numOrNull(item.y) || bid1 || ask1 || 0;
-        const price = numOrNull(item.z) || bid1 || ask1 || refPrice;
+        const price = numOrNull(item.z) || numOrNull(item.trade?.z) || numOrNull(item.pz) || bid1 || ask1 || refPrice;
         if (!(price > 0)) continue;
 
         const chg = refPrice > 0 ? round2(price - refPrice) : 0;

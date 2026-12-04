@@ -26,11 +26,11 @@ function formatDateTW(tsMs) {
   return `${y}-${m}-${day}`;
 }
 
-async function fetchYahooChart(code, range, interval) {
+async function fetchYahooChart(code, queryStr) {
   const cached = SUFFIX_CACHE.get(code);
   const suffixes = cached ? [cached, cached === 'TW' ? 'TWO' : 'TW'] : ['TW', 'TWO'];
   for (const suffix of suffixes) {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${code}.${suffix}?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${code}.${suffix}?${queryStr}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
     });
@@ -56,15 +56,16 @@ export async function onRequestGet(context) {
     'Cache-Control': tf === '1d' ? 'public, max-age=1800' : 'public, max-age=60'
   };
 
-  const configMap = {
-    '5m': { range: '60d', interval: '5m' },
-    '60m': { range: '2y', interval: '60m' },
-    '1d': { range: '10y', interval: '1d' }
+  const nowSec = Math.floor(Date.now() / 1000) + 86400;
+  const queryMap = {
+    '5m': 'range=60d&interval=5m',
+    '60m': 'range=2y&interval=60m',
+    '1d': `period1=946684800&period2=${nowSec}&interval=1d`
   };
-  const cfg = configMap[tf] || configMap['1d'];
+  const queryStr = queryMap[tf] || queryMap['1d'];
 
   try {
-    const data = await fetchYahooChart(code, cfg.range, cfg.interval);
+    const data = await fetchYahooChart(code, queryStr);
     if (!data) {
       return new Response(JSON.stringify({ error: `查無台股代號 ${code} 歷史資料` }), { status: 404, headers: corsHeaders });
     }

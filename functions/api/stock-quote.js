@@ -82,49 +82,56 @@ export async function onRequest(context) {
   }
 
   try {
-    const misUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_${code}.tw|otc_${code}.tw&json=1&delay=0`;
-    const res = await fetch(misUrl, {
-      headers: {
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
-        'Referer': 'https://mis.twse.com.tw/stock/fibest.jsp',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-      }
-    });
-
-    if (res.ok) {
-      const json = await res.json();
-      const list = json?.msgArray || [];
-      const item = list.find(q => q && String(q.c || '').toUpperCase() === code && q.n) || list.find(q => q && q.n);
-      if (item) {
-        const bids = parseMisLevels(item.b, item.g);
-        const asks = parseMisLevels(item.a, item.f);
-        const round2 = (n) => Math.round(Number(n) * 100) / 100;
-        const numOrNull = (v) => {
-          const n = Number(v);
-          return Number.isFinite(n) && n > 0 ? round2(n) : null;
-        };
-
-        const refPrice = numOrNull(item.y) || bids[0]?.price || asks[0]?.price || 0;
-        const lastTrade = numOrNull(item.z) || bids[0]?.price || asks[0]?.price || refPrice;
-        if (lastTrade > 0) {
-          return new Response(JSON.stringify({
-            source: 'TWSE MIS',
-            symbol: String(item.c || code).toUpperCase(),
-            name: item.n || code,
-            exchange: item.ex === 'otc' ? '上櫃' : '上市',
-            price: lastTrade,
-            refPrice: refPrice || lastTrade,
-            open: numOrNull(item.o) || lastTrade,
-            high: numOrNull(item.h) || lastTrade,
-            low: numOrNull(item.l) || lastTrade,
-            volume: Number.isFinite(Number(item.v)) ? Math.round(Number(item.v)) : 0,
-            tickVol: Number.isFinite(Number(item.tv)) && Number(item.tv) > 0 ? Math.round(Number(item.tv)) : 1,
-            time: item.t || '',
-            bids,
-            asks
-          }), { status: 200, headers: corsHeaders });
+    let list = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const misUrl = `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=tse_${code}.tw|otc_${code}.tw&json=1&delay=0&_=${Date.now()}`;
+      const res = await fetch(misUrl, {
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Accept-Language': 'zh-TW,zh;q=0.9,en-US;q=0.8',
+          'Referer': 'https://mis.twse.com.tw/stock/fibest.jsp',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
         }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        list = json?.msgArray || [];
+        if (list.length > 0) break;
+      }
+      if (attempt === 0) await new Promise(r => setTimeout(r, 150));
+    }
+
+    const item = list.find(q => q && String(q.c || '').toUpperCase() === code && q.n) || list.find(q => q && q.n);
+    if (item) {
+      const bids = parseMisLevels(item.b, item.g);
+      const asks = parseMisLevels(item.a, item.f);
+      const round2 = (n) => Math.round(Number(n) * 100) / 100;
+      const numOrNull = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? round2(n) : null;
+      };
+
+      const refPrice = numOrNull(item.y) || bids[0]?.price || asks[0]?.price || 0;
+      const lastTrade = numOrNull(item.z) || numOrNull(item.trade?.z) || numOrNull(item.pz) || bids[0]?.price || asks[0]?.price || refPrice;
+      const singleVol = numOrNull(item.tv) || numOrNull(item.trade?.v);
+      const quoteTime = item.trade?.t || item.t || '';
+      if (lastTrade > 0) {
+        return new Response(JSON.stringify({
+          source: 'TWSE MIS',
+          symbol: String(item.c || code).toUpperCase(),
+          name: item.n || code,
+          exchange: item.ex === 'otc' ? '上櫃' : '上市',
+          price: lastTrade,
+          refPrice: refPrice || lastTrade,
+          open: numOrNull(item.o) || lastTrade,
+          high: numOrNull(item.h) || lastTrade,
+          low: numOrNull(item.l) || lastTrade,
+          volume: Number.isFinite(Number(item.v)) ? Math.round(Number(item.v)) : 0,
+          tickVol: singleVol ? Math.round(singleVol) : 1,
+          time: quoteTime,
+          bids,
+          asks
+        }), { status: 200, headers: corsHeaders });
       }
     }
   } catch (err) {
