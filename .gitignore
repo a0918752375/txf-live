@@ -6,4 +6,5 @@ scripts/shioaji_keys.json
 scripts/*.bat
 scripts/__pycache__/
 *.pyc
+shioaji.log
 stock_db/
