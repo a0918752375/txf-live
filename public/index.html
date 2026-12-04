@@ -2417,34 +2417,55 @@
         return null;
       }
 
+      function buildGroupSubMap(subgroups) {
+        const map = {};
+        if (!Array.isArray(subgroups)) return map;
+        subgroups.forEach(sg => {
+          (sg.codes || []).forEach(c => {
+            if (!map[c]) map[c] = [];
+            if (!map[c].includes(sg.name)) map[c].push(sg.name);
+          });
+        });
+        Object.keys(map).forEach(c => { map[c] = map[c].join(' · '); });
+        return map;
+      }
+
       function resolveCustomSections(customGrp) {
         if (!customGrp || !customGrp.isCustom) return [];
         const sections = [];
+        const usedTitles = {};
         (customGrp.groupRefs || []).forEach(ref => {
           const src = getBuiltInGroupById(ref.id);
           if (!src) return;
           let codes = src.codes || [];
           let title = src.name;
-          const subMap = {};
-          if (Array.isArray(src.subgroups)) {
-            src.subgroups.forEach(sg => (sg.codes || []).forEach(c => { if (!subMap[c]) subMap[c] = sg.name; }));
-          }
+          let subMap = buildGroupSubMap(src.subgroups);
           if (ref.subgroup && Array.isArray(src.subgroups)) {
             const subObj = src.subgroups.find(s => s.name === ref.subgroup);
             if (subObj && Array.isArray(subObj.codes)) {
               codes = subObj.codes;
-              title = `${ref.subgroup} · ${src.name}`;
+              title = ref.subgroup;
+              subMap = {};
+              codes.forEach(c => { subMap[c] = ref.subgroup; });
             }
           }
+          usedTitles[title] = (usedTitles[title] || 0) + 1;
           sections.push({
             key: `${ref.id}::${ref.subgroup || ''}`,
             refId: ref.id,
             subgroup: ref.subgroup || '',
+            parentName: src.name,
             name: title,
             codes,
             subMap,
             isIndividual: false
           });
+        });
+        // Disambiguate only if two distinct pinned groups happen to share the exact same title
+        sections.forEach(s => {
+          if (usedTitles[s.name] > 1 && s.subgroup && s.parentName && !s.parentName.includes(s.name)) {
+            s.name = `${s.name} (${s.parentName})`;
+          }
         });
         if (Array.isArray(customGrp.codes) && customGrp.codes.length) {
           sections.push({
@@ -2685,7 +2706,7 @@
         if (state.sectorBoard.loading) return null;
         state.sectorBoard.loading = true;
         try {
-          const res = await fetch('/data/market_groups.json?v=20261204_subgroups', { cache: 'default' });
+          const res = await fetch('/data/market_groups.json?v=20261204_audited', { cache: 'default' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const json = await res.json();
           state.sectorBoard.data = json;
@@ -3296,12 +3317,12 @@
             });
           }
         } else {
-          const codeSubMap = {};
+          let codeSubMap = {};
           if (grp.isCustom) {
             const matchedSec = resolveCustomSections(grp).find(s => s.key === state.sectorBoard.activeSubgroup);
-            if (matchedSec) Object.assign(codeSubMap, matchedSec.subMap);
-          } else if (Array.isArray(grp.subgroups)) {
-            grp.subgroups.forEach(sg => (sg.codes || []).forEach(c => { if (!codeSubMap[c]) codeSubMap[c] = sg.name; }));
+            if (matchedSec) codeSubMap = matchedSec.subMap;
+          } else {
+            codeSubMap = buildGroupSubMap(grp.subgroups);
           }
           const flatRows = visibleCodes.map(c => buildStockRowMetric(c, codeSubMap[c] || '', starSet));
           sortSectorRows(flatRows);
