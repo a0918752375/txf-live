@@ -589,7 +589,7 @@
             <span id="sectorStatsBar" class="text-[11px] text-[var(--text-muted)] tabular"></span>
           </div>
           <div class="flex items-center gap-2 text-[11px] shrink-0">
-            <button id="btnCopyToWatchGroup" type="button" class="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition" title="將目前族群整組複製到「⭐ 自選」以便自行增減成分股">＋複製到自選</button>
+            <button id="btnPinGroupToWatch" type="button" class="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition" title="將目前族群（或所選細分類）加入「⭐ 自選」一起觀察">＋加入自選族群</button>
             <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)]">
               <input id="chkSectorAutoRefresh" type="checkbox" checked class="accent-sky-400 rounded" />
               <span>即時更新</span>
@@ -601,9 +601,15 @@
 
         <div id="sectorSubgroupBar" class="hidden px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-panel)]/70 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0"></div>
         <div id="sectorCustomWatchBar" class="hidden px-3 py-1.5 border-b border-[var(--border)] bg-amber-500/5 flex flex-wrap items-center gap-2 text-[11px] shrink-0">
-          <input id="customWatchAddInput" type="text" placeholder="輸入代號或中文股名加入（支援多檔逗號分隔，如 2330,2603,長榮）" class="w-64 sm:w-80 bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-amber-400" />
-          <button id="btnCustomWatchAdd" type="button" class="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold hover:bg-amber-400 transition">＋加入個股</button>
-          <span class="text-[10.5px] text-[var(--text-muted)]">也可在任一族群列左側按「☆」快速加入目前自選族群</span>
+          <div class="relative">
+            <input id="customGroupSearchInput" type="text" autocomplete="off" placeholder="搜尋並加入族群／細分（如 記憶體、CCL、封裝、航運）" class="w-64 sm:w-80 bg-[var(--bg-input)] text-[var(--text-main)] border border-amber-400/50 rounded px-2.5 py-1 text-[11px] focus:outline-none focus:border-amber-300" />
+            <div id="customGroupSuggestBox" class="hidden absolute left-0 top-full mt-1 w-80 sm:w-96 max-h-64 overflow-y-auto rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] shadow-2xl z-50 text-[11px]"></div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="customWatchAddInput" type="text" placeholder="或加個股（如 2330, 台積電）" class="w-40 sm:w-48 bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-sky-400" />
+            <button id="btnCustomWatchAdd" type="button" class="px-2 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-400/50 font-semibold hover:bg-sky-500/30 transition">＋加個股</button>
+          </div>
+          <span class="text-[10.5px] text-[var(--text-muted)] hidden xl:inline">點任一市場族群旁的「☆」或上方搜尋可把多個族群擺在一起看</span>
         </div>
 
         <div class="flex-1 overflow-auto">
@@ -2311,31 +2317,73 @@
       // ============================================================
       // 5B. SECTOR / GROUP QUOTE BOARD ENGINE
       // ============================================================
-      const WATCH_GROUPS_STORAGE_KEY = 'txf_wb_watch_groups_v1';
+      const WATCH_GROUPS_STORAGE_KEY = 'txf_wb_watch_groups_v2';
+
+      function makeDefaultWatchGroups(carryCodes = []) {
+        return [
+          {
+            id: 'CUSTOM:default',
+            name: '我的主線觀察',
+            groupRefs: [
+              { id: '熱門核心題材:記憶體/DRAM/NAND', subgroup: '' },
+              { id: '熱門核心題材:ABF載板與CCL銅箔基板', subgroup: 'CCL銅箔基板' },
+              { id: '熱門核心題材:CoWoS先進封裝與設備', subgroup: '' }
+            ],
+            codes: carryCodes
+          }
+        ];
+      }
+
+      function normalizeWatchGroup(g) {
+        const refs = [];
+        const seenRef = new Set();
+        if (Array.isArray(g.groupRefs)) {
+          g.groupRefs.forEach(r => {
+            if (!r || !r.id) return;
+            const sg = String(r.subgroup || '').trim();
+            const k = `${r.id}::${sg}`;
+            if (!seenRef.has(k)) {
+              seenRef.add(k);
+              refs.push({ id: String(r.id), subgroup: sg });
+            }
+          });
+        }
+        return {
+          id: String(g.id || ('CUSTOM:' + Date.now())),
+          name: String(g.name || '我的觀察').slice(0, 24),
+          groupRefs: refs,
+          codes: Array.isArray(g.codes) ? [...new Set(g.codes.map(c => String(c).trim().toUpperCase()).filter(Boolean))] : []
+        };
+      }
 
       function loadWatchGroupsFromStorage() {
         try {
-          const raw = localStorage.getItem(WATCH_GROUPS_STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
+          const rawV2 = localStorage.getItem(WATCH_GROUPS_STORAGE_KEY);
+          if (rawV2) {
+            const parsed = JSON.parse(rawV2);
             if (Array.isArray(parsed) && parsed.length) {
-              state.sectorBoard.watchGroups = parsed.map(g => ({
-                id: String(g.id || ('CUSTOM:' + Date.now())),
-                name: String(g.name || '我的自選').slice(0, 24),
-                codes: Array.isArray(g.codes) ? [...new Set(g.codes.map(c => String(c).trim().toUpperCase()).filter(Boolean))] : [],
-                subgroups: Array.isArray(g.subgroups) ? g.subgroups : []
-              }));
+              state.sectorBoard.watchGroups = parsed.map(normalizeWatchGroup);
               if (!state.sectorBoard.activeWatchGroupId && state.sectorBoard.watchGroups[0]) {
                 state.sectorBoard.activeWatchGroupId = state.sectorBoard.watchGroups[0].id;
               }
               return;
             }
           }
+          const rawV1 = localStorage.getItem('txf_wb_watch_groups_v1');
+          let carryCodes = [];
+          if (rawV1) {
+            const p1 = JSON.parse(rawV1);
+            if (Array.isArray(p1) && p1[0] && Array.isArray(p1[0].codes)) {
+              carryCodes = p1[0].codes.filter(c => !['2330', '2454', '2603', '3017', '3661'].includes(c));
+            }
+          }
+          state.sectorBoard.watchGroups = makeDefaultWatchGroups(carryCodes);
+          state.sectorBoard.activeWatchGroupId = state.sectorBoard.watchGroups[0].id;
+          saveWatchGroupsToStorage();
+          return;
         } catch (e) {}
-        state.sectorBoard.watchGroups = [
-          { id: 'CUSTOM:default', name: '我的觀察清單', codes: ['2330', '2454', '2603', '3017', '3661'], subgroups: [] }
-        ];
-        state.sectorBoard.activeWatchGroupId = 'CUSTOM:default';
+        state.sectorBoard.watchGroups = makeDefaultWatchGroups([]);
+        state.sectorBoard.activeWatchGroupId = state.sectorBoard.watchGroups[0].id;
       }
 
       function saveWatchGroupsToStorage() {
@@ -2344,31 +2392,133 @@
         } catch (e) {}
       }
 
-      function getActiveWatchGroupForStar() {
+      function getTargetWatchGroup() {
         if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
         const cur = getActiveSectorGroup();
         if (cur && cur.isCustom) return cur;
         return state.sectorBoard.watchGroups.find(g => g.id === state.sectorBoard.activeWatchGroupId) || state.sectorBoard.watchGroups[0];
       }
 
+      function getBuiltInGroupById(groupId) {
+        const data = state.sectorBoard.data;
+        if (!data || !data.categories) return null;
+        for (const [catName, groups] of Object.entries(data.categories)) {
+          const found = groups.find(g => g.id === groupId);
+          if (found) return { catName, ...found };
+        }
+        return null;
+      }
+
+      function resolveCustomSections(customGrp) {
+        if (!customGrp || !customGrp.isCustom) return [];
+        const sections = [];
+        (customGrp.groupRefs || []).forEach(ref => {
+          const src = getBuiltInGroupById(ref.id);
+          if (!src) return;
+          let codes = src.codes || [];
+          let title = src.name;
+          const subMap = {};
+          if (Array.isArray(src.subgroups)) {
+            src.subgroups.forEach(sg => (sg.codes || []).forEach(c => { if (!subMap[c]) subMap[c] = sg.name; }));
+          }
+          if (ref.subgroup && Array.isArray(src.subgroups)) {
+            const subObj = src.subgroups.find(s => s.name === ref.subgroup);
+            if (subObj && Array.isArray(subObj.codes)) {
+              codes = subObj.codes;
+              title = `${ref.subgroup} · ${src.name}`;
+            }
+          }
+          sections.push({
+            key: `${ref.id}::${ref.subgroup || ''}`,
+            refId: ref.id,
+            subgroup: ref.subgroup || '',
+            name: title,
+            codes,
+            subMap,
+            isIndividual: false
+          });
+        });
+        if (Array.isArray(customGrp.codes) && customGrp.codes.length) {
+          sections.push({
+            key: '__INDIVIDUAL__',
+            refId: '',
+            subgroup: '',
+            name: '個別自選股',
+            codes: customGrp.codes,
+            subMap: {},
+            isIndividual: true
+          });
+        }
+        return sections;
+      }
+
+      function getCustomBoardAllCodes(customGrp) {
+        const seen = new Set();
+        const out = [];
+        resolveCustomSections(customGrp).forEach(sec => {
+          sec.codes.forEach(c => {
+            if (!seen.has(c)) {
+              seen.add(c);
+              out.push(c);
+            }
+          });
+        });
+        return out;
+      }
+
+      function toggleGroupRefInWatch(groupId, subgroup = '', watchId = '') {
+        const wg = watchId
+          ? state.sectorBoard.watchGroups.find(g => g.id === watchId)
+          : getTargetWatchGroup();
+        if (!wg) return;
+        const sg = String(subgroup || '').trim();
+        const idx = wg.groupRefs.findIndex(r => r.id === groupId && (r.subgroup || '') === sg);
+        const src = getBuiltInGroupById(groupId);
+        const label = sg ? `${sg}（${src?.name || groupId}）` : (src?.name || groupId);
+        if (idx >= 0) {
+          wg.groupRefs.splice(idx, 1);
+          if (state.sectorBoard.activeSubgroup === `${groupId}::${sg}`) {
+            state.sectorBoard.activeSubgroup = '';
+          }
+          showToast(`已從「${wg.name}」移除族群：${label}`);
+        } else {
+          wg.groupRefs.push({ id: groupId, subgroup: sg });
+          showToast(`已將「${label}」加入「${wg.name}」`);
+        }
+        saveWatchGroupsToStorage();
+        renderSectorGroupList();
+        renderSectorSubgroupBar();
+        refreshActiveSectorQuotes();
+      }
+
+      function moveGroupRefInWatch(secKey, delta) {
+        const wg = getTargetWatchGroup();
+        if (!wg) return;
+        const idx = wg.groupRefs.findIndex(r => `${r.id}::${r.subgroup || ''}` === secKey);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= wg.groupRefs.length) return;
+        const item = wg.groupRefs[idx];
+        wg.groupRefs[idx] = wg.groupRefs[nextIdx];
+        wg.groupRefs[nextIdx] = item;
+        saveWatchGroupsToStorage();
+        renderSectorSubgroupBar();
+        renderSectorQuotesTable();
+      }
+
       function toggleStockInWatchGroup(code, explicitTargetId = '') {
         const wg = explicitTargetId
           ? state.sectorBoard.watchGroups.find(g => g.id === explicitTargetId)
-          : getActiveWatchGroupForStar();
+          : getTargetWatchGroup();
         if (!wg) return;
         const idx = wg.codes.indexOf(code);
         const s = state.sectorBoard.data?.stocks?.[code];
         const sName = s ? `${code} ${s[1]}` : code;
         if (idx >= 0) {
           wg.codes.splice(idx, 1);
-          if (Array.isArray(wg.subgroups)) {
-            wg.subgroups.forEach(sg => { sg.codes = (sg.codes || []).filter(c => c !== code); });
-            wg.subgroups = wg.subgroups.filter(sg => sg.codes && sg.codes.length);
-          }
-          showToast(`已從「${wg.name}」移除 ${sName}`);
+          showToast(`已從「${wg.name}」個別自選移除 ${sName}`);
         } else {
           wg.codes.push(code);
-          showToast(`已加入「${wg.name}」：${sName}`);
+          showToast(`已加入「${wg.name}」個別自選：${sName}`);
         }
         saveWatchGroupsToStorage();
         renderSectorGroupList();
@@ -2377,11 +2527,11 @@
       }
 
       function createNewWatchGroup() {
-        const raw = window.prompt('請輸入新的自選族群名稱（例如：海運飆股、AI散熱名單）：', '');
+        const raw = window.prompt('請輸入新的自選族群看板名稱（例如：AI主流追蹤、航運重電組）：', '');
         if (!raw) return;
         const name = raw.trim().slice(0, 24);
         if (!name) return;
-        const newGrp = { id: 'CUSTOM:' + Date.now(), name, codes: [], subgroups: [] };
+        const newGrp = { id: 'CUSTOM:' + Date.now(), name, groupRefs: [], codes: [] };
         state.sectorBoard.watchGroups.push(newGrp);
         state.sectorBoard.activeWatchGroupId = newGrp.id;
         state.sectorBoard.activeCat = '自選族群';
@@ -2391,33 +2541,7 @@
         renderSectorCategoryTabs();
         renderSectorGroupList();
         refreshActiveSectorQuotes();
-        showToast(`已新增自選族群「${name}」`);
-      }
-
-      function copyActiveGroupToWatchlist() {
-        const grp = getActiveSectorGroup();
-        if (!grp) return;
-        if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
-        const exists = state.sectorBoard.watchGroups.some(g => g.name === grp.name);
-        const copyName = exists ? `${grp.name.slice(0, 18)}(自選)` : grp.name.slice(0, 24);
-        const newGrp = {
-          id: 'CUSTOM:' + Date.now(),
-          name: copyName,
-          codes: [...grp.codes],
-          subgroups: Array.isArray(grp.subgroups)
-            ? grp.subgroups.map(sg => ({ name: sg.name, codes: [...sg.codes] }))
-            : []
-        };
-        state.sectorBoard.watchGroups.push(newGrp);
-        state.sectorBoard.activeWatchGroupId = newGrp.id;
-        state.sectorBoard.activeCat = '自選族群';
-        state.sectorBoard.activeGroupId = newGrp.id;
-        state.sectorBoard.activeSubgroup = '';
-        saveWatchGroupsToStorage();
-        renderSectorCategoryTabs();
-        renderSectorGroupList();
-        refreshActiveSectorQuotes();
-        showToast(`已將「${grp.name}」複製至 ⭐ 自選族群`);
+        showToast(`已新增自選族群「${name}」（可上方搜尋加入多個市場族群）`);
       }
 
       function addInputsToCurrentWatchGroup(rawText) {
@@ -2439,7 +2563,7 @@
           }
         });
         if (!added.length) {
-          showToast('找不到符合的台股代號或名稱（或已在自選清單中）');
+          showToast('找不到符合的台股代號或名稱（或已在個別自選中）');
           return;
         }
         saveWatchGroupsToStorage();
@@ -2448,7 +2572,59 @@
         renderSectorGroupList();
         renderSectorSubgroupBar();
         refreshActiveSectorQuotes();
-        showToast(`已加入 ${added.slice(0, 3).join('、')}${added.length > 3 ? ` 等 ${added.length} 檔` : ''}`);
+        showToast(`已加入個別自選：${added.slice(0, 3).join('、')}${added.length > 3 ? ` 等 ${added.length} 檔` : ''}`);
+      }
+
+      function renderGroupSuggestDropdown(query) {
+        const box = document.getElementById('customGroupSuggestBox');
+        const data = state.sectorBoard.data;
+        if (!box || !data) return;
+        const q = String(query || '').trim().toUpperCase();
+        const wg = getTargetWatchGroup();
+        const pinnedSet = new Set((wg?.groupRefs || []).map(r => `${r.id}::${r.subgroup || ''}`));
+
+        const matches = [];
+        Object.entries(data.categories || {}).forEach(([catName, groups]) => {
+          groups.forEach(g => {
+            if (!q || g.name.toUpperCase().includes(q) || catName.toUpperCase().includes(q)) {
+              matches.push({ catName, id: g.id, name: g.name, subgroup: '', count: g.codes.length });
+            }
+            if (Array.isArray(g.subgroups)) {
+              g.subgroups.forEach(sg => {
+                if (!q || sg.name.toUpperCase().includes(q) || g.name.toUpperCase().includes(q)) {
+                  matches.push({ catName, id: g.id, name: `${sg.name}（${g.name}）`, subgroup: sg.name, count: sg.codes.length });
+                }
+              });
+            }
+          });
+        });
+
+        const top = matches.slice(0, 30);
+        if (!top.length) {
+          box.innerHTML = '<div class="px-3 py-2 text-[var(--text-dim)]">查無符合的族群名稱</div>';
+          box.classList.remove('hidden');
+          return;
+        }
+        box.innerHTML = top.map(m => {
+          const isPinned = pinnedSet.has(`${m.id}::${m.subgroup}`);
+          return `
+            <button type="button" data-gid="${m.id}" data-sg="${m.subgroup}" class="w-full flex items-center justify-between px-3 py-1.5 text-left hover:bg-amber-500/15 border-b border-[var(--border)]/60">
+              <span class="truncate pr-2">
+                <span class="text-[9.5px] px-1 py-0.2 rounded mr-1 ${m.subgroup ? 'bg-indigo-500/20 text-indigo-300' : 'bg-sky-500/15 text-sky-300'}">${m.subgroup ? '細分' : m.catName}</span>
+                <span class="text-[var(--text-main)] font-medium">${m.name}</span>
+              </span>
+              <span class="shrink-0 text-[10px] ${isPinned ? 'text-amber-400 font-bold' : 'text-[var(--text-muted)]'}">${isPinned ? '★ 已加入' : `＋ ${m.count}檔`}</span>
+            </button>`;
+        }).join('');
+        box.classList.remove('hidden');
+        box.querySelectorAll('button[data-gid]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            toggleGroupRefInWatch(btn.dataset.gid, btn.dataset.sg || '', wg?.id || '');
+            const inp = document.getElementById('customGroupSearchInput');
+            if (inp) inp.value = '';
+            box.classList.add('hidden');
+          });
+        });
       }
 
       function renderDailyCandleSvg(o, h, l, c, chg) {
@@ -2524,6 +2700,14 @@
 
       function getVisibleGroupCodes(grp) {
         if (!grp) return [];
+        if (grp.isCustom) {
+          const secs = resolveCustomSections(grp);
+          if (state.sectorBoard.activeSubgroup) {
+            const matched = secs.find(s => s.key === state.sectorBoard.activeSubgroup);
+            if (matched) return matched.codes;
+          }
+          return getCustomBoardAllCodes(grp);
+        }
         if (state.sectorBoard.activeSubgroup && Array.isArray(grp.subgroups)) {
           const sub = grp.subgroups.find(s => s.name === state.sectorBoard.activeSubgroup);
           if (sub && Array.isArray(sub.codes)) return sub.codes;
@@ -2597,7 +2781,8 @@
           groups = groups.filter(g => {
             if (g.name.toUpperCase().includes(q) || g.catName.toUpperCase().includes(q)) return true;
             if (Array.isArray(g.subgroups) && g.subgroups.some(sg => sg.name.toUpperCase().includes(q))) return true;
-            return g.codes.some(code => {
+            const gCodes = g.isCustom ? getCustomBoardAllCodes(g) : (g.codes || []);
+            return gCodes.some(code => {
               const s = data.stocks[code];
               return code.includes(q) || (s && s[1].toUpperCase().includes(q));
             });
@@ -2619,6 +2804,9 @@
           return;
         }
 
+        const targetWg = getTargetWatchGroup();
+        const pinnedWholeSet = new Set((targetWg?.groupRefs || []).filter(r => !r.subgroup).map(r => r.id));
+
         groups.slice(0, 160).forEach(g => {
           const active = g.id === state.sectorBoard.activeGroupId;
           const rowWrap = document.createElement('div');
@@ -2629,10 +2817,22 @@
           btn.className = active
             ? 'flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 font-semibold text-left'
             : 'flex-1 min-w-0 flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-main)] text-left';
-          const hasSubTag = !g.isCustom && Array.isArray(g.subgroups) && g.subgroups.length > 0;
+
+          let countLabel = '';
+          let subTagHtml = '';
+          if (g.isCustom) {
+            const secs = resolveCustomSections(g);
+            const totalC = getCustomBoardAllCodes(g).length;
+            countLabel = `${(g.groupRefs || []).length}組·${totalC}`;
+          } else {
+            countLabel = String(g.codes.length);
+            if (Array.isArray(g.subgroups) && g.subgroups.length > 0) {
+              subTagHtml = ` <span class="text-[9px] text-amber-300/80">(${g.subgroups.length}類)</span>`;
+            }
+          }
           btn.innerHTML = `
-            <span class="truncate pr-1.5">${g.isCustom ? '⭐ ' : ''}${g.name}${hasSubTag ? ` <span class="text-[9px] text-amber-300/80">(${g.subgroups.length}類)</span>` : ''}${(state.sectorBoard.activeCat === '全部' || q) ? ` <span class="text-[9.5px] text-[var(--text-dim)]">${g.catName}</span>` : ''}</span>
-            <span class="px-1.5 py-0.2 rounded text-[10px] tabular shrink-0 ${active ? 'bg-sky-400/25 text-sky-200' : 'bg-black/25 text-[var(--text-muted)]'}">${g.codes.length}</span>
+            <span class="truncate pr-1.5">${g.isCustom ? '⭐ ' : ''}${g.name}${subTagHtml}${(state.sectorBoard.activeCat === '全部' || q) ? ` <span class="text-[9.5px] text-[var(--text-dim)]">${g.catName}</span>` : ''}</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] tabular shrink-0 ${active ? 'bg-sky-400/25 text-sky-200' : 'bg-black/25 text-[var(--text-muted)]'}">${countLabel}</span>
           `;
           btn.addEventListener('click', () => {
             state.sectorBoard.activeGroupId = g.id;
@@ -2643,6 +2843,20 @@
           });
           rowWrap.appendChild(btn);
 
+          if (!g.isCustom) {
+            const isPinned = pinnedWholeSet.has(g.id);
+            const starBtn = document.createElement('button');
+            starBtn.type = 'button';
+            starBtn.title = isPinned ? `從「${targetWg?.name}」移除此族群` : `加入「${targetWg?.name}」一起看`;
+            starBtn.className = `px-1.5 py-1 rounded text-[11px] shrink-0 ${isPinned ? 'text-amber-400' : 'text-[var(--text-dim)] hover:text-amber-300'}`;
+            starBtn.textContent = isPinned ? '★' : '☆';
+            starBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              toggleGroupRefInWatch(g.id, '', targetWg?.id || '');
+            });
+            rowWrap.appendChild(starBtn);
+          }
+
           if (g.isCustom && state.sectorBoard.activeCat === '自選族群') {
             const renBtn = document.createElement('button');
             renBtn.type = 'button';
@@ -2651,7 +2865,7 @@
             renBtn.textContent = '✎';
             renBtn.addEventListener('click', (ev) => {
               ev.stopPropagation();
-              const next = window.prompt('請輸入新的族群名稱：', g.name);
+              const next = window.prompt('請輸入新的族群看板名稱：', g.name);
               if (next && next.trim()) {
                 const target = state.sectorBoard.watchGroups.find(w => w.id === g.id);
                 if (target) {
@@ -2667,7 +2881,7 @@
             if (state.sectorBoard.watchGroups.length > 1) {
               const delBtn = document.createElement('button');
               delBtn.type = 'button';
-              delBtn.title = '刪除此自選族群';
+              delBtn.title = '刪除此自選看板';
               delBtn.className = 'px-1.5 py-1 rounded text-[10px] text-[var(--text-muted)] hover:text-red-400 hover:bg-[var(--bg-hover)] shrink-0';
               delBtn.textContent = '✕';
               delBtn.addEventListener('click', (ev) => {
@@ -2692,21 +2906,82 @@
       function renderSectorSubgroupBar() {
         const bar = document.getElementById('sectorSubgroupBar');
         const customBar = document.getElementById('sectorCustomWatchBar');
-        const copyBtn = document.getElementById('btnCopyToWatchGroup');
+        const pinBtn = document.getElementById('btnPinGroupToWatch');
         const grp = getActiveSectorGroup();
         if (!bar) return;
 
         if (customBar) {
           customBar.classList.toggle('hidden', !(grp && grp.isCustom));
         }
-        if (copyBtn) {
-          copyBtn.textContent = (grp && grp.isCustom) ? '＋複製一份' : '＋複製到自選';
+
+        const targetWg = getTargetWatchGroup();
+        if (pinBtn) {
+          if (grp && grp.isCustom) {
+            pinBtn.classList.add('hidden');
+          } else if (grp) {
+            pinBtn.classList.remove('hidden');
+            const curSg = state.sectorBoard.activeSubgroup || '';
+            const pinned = (targetWg?.groupRefs || []).some(r => r.id === grp.id && (r.subgroup || '') === curSg);
+            pinBtn.textContent = pinned
+              ? `★ 已加入「${targetWg?.name || '自選'}」`
+              : (curSg ? `＋加入「${curSg}」到自選` : '＋加入自選族群');
+            pinBtn.className = pinned
+              ? 'px-2 py-1 rounded bg-amber-400 text-slate-950 font-bold transition'
+              : 'px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition';
+          }
+        }
+
+        bar.innerHTML = '';
+        if (grp && grp.isCustom) {
+          const secs = resolveCustomSections(grp);
+          const totalCodes = getCustomBoardAllCodes(grp).length;
+          if (!secs.length) {
+            bar.classList.add('hidden');
+            return;
+          }
+          bar.classList.remove('hidden');
+          bar.innerHTML = '<span class="text-[10.5px] font-semibold text-amber-300 mr-1">已擺在一起的族群：</span>';
+          const mkCustomPill = (label, key, canRemove, refId, sgName) => {
+            const active = state.sectorBoard.activeSubgroup === key;
+            const wrap = document.createElement('span');
+            wrap.className = 'inline-flex items-center rounded-full overflow-hidden border ' + (active
+              ? 'bg-amber-400 text-slate-950 border-amber-300 font-bold'
+              : 'bg-[var(--bg-input)] text-[var(--text-main)] border-[var(--border)] hover:border-amber-400/60');
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'px-2.5 py-0.5 text-[11px]';
+            b.textContent = label;
+            b.addEventListener('click', () => {
+              state.sectorBoard.activeSubgroup = key;
+              renderSectorSubgroupBar();
+              renderSectorQuotesTable();
+              if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+            });
+            wrap.appendChild(b);
+            if (canRemove) {
+              const x = document.createElement('button');
+              x.type = 'button';
+              x.className = `pr-2 pl-0.5 py-0.5 text-[10px] ${active ? 'text-slate-800 hover:text-red-700' : 'text-[var(--text-dim)] hover:text-red-400'}`;
+              x.title = '移除此族群';
+              x.textContent = '✕';
+              x.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                toggleGroupRefInWatch(refId, sgName, grp.id);
+              });
+              wrap.appendChild(x);
+            }
+            bar.appendChild(wrap);
+          };
+          mkCustomPill(`全部併看 (${secs.length}組 · ${totalCodes}檔)`, '', false, '', '');
+          secs.forEach(s => {
+            mkCustomPill(`${s.name} (${s.codes.length})`, s.key, !s.isIndividual, s.refId, s.subgroup);
+          });
+          return;
         }
 
         const subs = grp && Array.isArray(grp.subgroups) ? grp.subgroups : [];
         if (!subs.length) {
           bar.classList.add('hidden');
-          bar.innerHTML = '';
           return;
         }
         bar.classList.remove('hidden');
@@ -2740,15 +3015,12 @@
 
         const visibleCodes = getVisibleGroupCodes(grp);
         document.getElementById('sectorActiveTitle').textContent = `${grp.catName} · ${grp.name}`;
-        document.getElementById('sectorActiveBadge').textContent = state.sectorBoard.activeSubgroup
-          ? `${state.sectorBoard.activeSubgroup} ${visibleCodes.length} 檔`
-          : `${grp.codes.length} 檔`;
         renderSectorSubgroupBar();
         renderSectorQuotesTable();
         if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
 
         if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
-        const targetCodes = (visibleCodes.length ? visibleCodes : grp.codes).slice(0, 120);
+        const targetCodes = (visibleCodes.length ? visibleCodes : (grp.codes || [])).slice(0, 240);
         const channels = targetCodes.map(code => {
           const s = data.stocks[code];
           const prefix = (s && s[2] === 1) ? 'otc' : 'tse';
@@ -2758,11 +3030,25 @@
 
         const targetGroupId = grp.id;
         try {
-          const res = await fetch(`/api/stock-batch?ex_ch=${encodeURIComponent(channels.join('|'))}`, { cache: 'no-store' });
-          if (!res.ok) return;
-          const payload = await res.json();
-          if (payload && payload.quotes) {
-            Object.assign(state.sectorBoard.quotes, payload.quotes);
+          const chunks = [];
+          for (let i = 0; i < channels.length; i += 100) {
+            chunks.push(channels.slice(i, i + 100));
+          }
+          const responses = await Promise.all(
+            chunks.map(ch =>
+              fetch(`/api/stock-batch?ex_ch=${encodeURIComponent(ch.join('|'))}`, { cache: 'no-store' })
+                .then(r => (r.ok ? r.json() : null))
+                .catch(() => null)
+            )
+          );
+          let mergedAny = false;
+          responses.forEach(payload => {
+            if (payload && payload.quotes) {
+              Object.assign(state.sectorBoard.quotes, payload.quotes);
+              mergedAny = true;
+            }
+          });
+          if (mergedAny) {
             state.sectorBoard.lastFetchStr = new Date().toTimeString().slice(0, 8);
             if (state.sectorBoard.open && state.sectorBoard.activeGroupId === targetGroupId) {
               renderSectorQuotesTable();
@@ -2771,71 +3057,45 @@
         } catch (err) {}
       }
 
-      function renderSectorQuotesTable() {
-        const tbody = document.getElementById('sectorQuotesTbody');
-        const statsEl = document.getElementById('sectorStatsBar');
-        const grp = getActiveSectorGroup();
+      function buildStockRowMetric(code, subName, starSet) {
         const data = state.sectorBoard.data;
-        if (!tbody || !grp || !data) return;
+        const base = data?.stocks?.[code] || [code, code, 0, null, '', null, null, null, null];
+        const live = state.sectorBoard.quotes[code];
+        const price = live ? Number(live.price) : (base[3] !== null && base[3] !== undefined ? Number(base[3]) : null);
+        const open = live?.open ?? (base[5] !== null && base[5] !== undefined ? Number(base[5]) : null);
+        const high = live?.high ?? (base[6] !== null && base[6] !== undefined ? Number(base[6]) : null);
+        const low = live?.low ?? (base[7] !== null && base[7] !== undefined ? Number(base[7]) : null);
+        const prevClose = live?.refPrice ?? (base[8] !== null && base[8] !== undefined ? Number(base[8]) : null);
 
-        const visibleCodes = getVisibleGroupCodes(grp);
-        const badgeEl = document.getElementById('sectorActiveBadge');
-        if (badgeEl) {
-          badgeEl.textContent = state.sectorBoard.activeSubgroup
-            ? `${state.sectorBoard.activeSubgroup} ${visibleCodes.length} 檔`
-            : `${grp.codes.length} 檔`;
+        let chg = live && live.chg !== null && live.chg !== undefined ? Number(live.chg) : null;
+        let chgPct = live && live.chgPct !== null && live.chgPct !== undefined ? Number(live.chgPct) : null;
+        if (chg === null && price !== null && prevClose > 0) {
+          chg = roundForSymbol(price - prevClose, 'STK:' + code);
+          chgPct = Math.round(((price - prevClose) / prevClose) * 10000) / 100;
         }
+        const candlePct = (price !== null && open > 0) ? ((price - open) / open) * 100 : chgPct;
 
-        const codeSubMap = {};
-        if (Array.isArray(grp.subgroups)) {
-          grp.subgroups.forEach(sg => {
-            (sg.codes || []).forEach(c => {
-              if (!codeSubMap[c]) codeSubMap[c] = sg.name;
-            });
-          });
-        }
+        return {
+          code,
+          name: live?.name || base[1] || code,
+          exchange: live?.exchange || (base[2] === 1 ? '上櫃' : '上市'),
+          subName: subName || '',
+          inWatch: starSet.has(code),
+          price,
+          chg,
+          chgPct,
+          candlePct,
+          open,
+          high,
+          low,
+          volume: live?.volume ?? null,
+          bid1: live?.bid1 ?? null,
+          ask1: live?.ask1 ?? null,
+          lastDate: base[4] || ''
+        };
+      }
 
-        const starWg = getActiveWatchGroupForStar();
-        const starSet = new Set(starWg ? starWg.codes : []);
-
-        const qFilter = state.sectorBoard.search.trim().toUpperCase();
-        const rows = visibleCodes.map(code => {
-          const base = data.stocks[code] || [code, code, 0, null, '', null, null, null, null];
-          const live = state.sectorBoard.quotes[code];
-          const price = live ? Number(live.price) : (base[3] !== null && base[3] !== undefined ? Number(base[3]) : null);
-          const open = live?.open ?? (base[5] !== null && base[5] !== undefined ? Number(base[5]) : null);
-          const high = live?.high ?? (base[6] !== null && base[6] !== undefined ? Number(base[6]) : null);
-          const low = live?.low ?? (base[7] !== null && base[7] !== undefined ? Number(base[7]) : null);
-          const prevClose = live?.refPrice ?? (base[8] !== null && base[8] !== undefined ? Number(base[8]) : null);
-
-          let chg = live && live.chg !== null && live.chg !== undefined ? Number(live.chg) : null;
-          let chgPct = live && live.chgPct !== null && live.chgPct !== undefined ? Number(live.chgPct) : null;
-          if (chg === null && price !== null && prevClose > 0) {
-            chg = roundForSymbol(price - prevClose, 'STK:' + code);
-            chgPct = Math.round(((price - prevClose) / prevClose) * 10000) / 100;
-          }
-          const candlePct = (price !== null && open > 0) ? ((price - open) / open) * 100 : chgPct;
-
-          return {
-            code,
-            name: live?.name || base[1] || code,
-            exchange: live?.exchange || (base[2] === 1 ? '上櫃' : '上市'),
-            subName: codeSubMap[code] || '',
-            inWatch: starSet.has(code),
-            price,
-            chg,
-            chgPct,
-            candlePct,
-            open,
-            high,
-            low,
-            volume: live?.volume ?? null,
-            bid1: live?.bid1 ?? null,
-            ask1: live?.ask1 ?? null,
-            lastDate: base[4] || ''
-          };
-        });
-
+      function summarizeRowsStats(rows) {
         let upCnt = 0, flatCnt = 0, downCnt = 0, pctSum = 0, pctCnt = 0;
         rows.forEach(r => {
           if (r.chg !== null) {
@@ -2848,18 +3108,11 @@
             pctCnt++;
           }
         });
+        const avg = pctCnt > 0 ? pctSum / pctCnt : null;
+        return { upCnt, flatCnt, downCnt, avg, pctCnt };
+      }
 
-        if (statsEl) {
-          if (pctCnt > 0) {
-            const avg = pctSum / pctCnt;
-            const avgCls = avg > 0 ? 'text-red-400' : (avg < 0 ? 'text-emerald-400' : '');
-            const srcMode = state.sectorBoard.lastFetchStr ? state.sectorBoard.lastFetchStr : (rows[0]?.lastDate || '');
-            statsEl.innerHTML = `<span class="text-red-400 font-semibold">漲 ${upCnt}</span> · 平 ${flatCnt} · <span class="text-emerald-400 font-semibold">跌 ${downCnt}</span> · 均幅 <span class="font-semibold ${avgCls}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>${srcMode ? ` · ${srcMode}` : ''}`;
-          } else {
-            statsEl.textContent = grp.isCustom && !rows.length ? '目前自選族群尚無個股，請上方輸入代號加入' : '等待最新報價載入中';
-          }
-        }
-
+      function sortSectorRows(rows) {
         const sk = state.sectorBoard.sortKey;
         const dir = state.sectorBoard.sortDir === 'asc' ? 1 : -1;
         rows.sort((a, b) => {
@@ -2870,56 +3123,173 @@
           if (typeof va === 'string') return va.localeCompare(vb, 'zh-Hant') * dir;
           return (va - vb) * dir;
         });
+      }
+
+      function buildStockRowHtml(r, qFilter, isIndividualRemovable) {
+        const isMatch = qFilter && (r.code.includes(qFilter) || r.name.toUpperCase().includes(qFilter));
+        const cCls = r.chg > 0 ? 'text-red-400' : (r.chg < 0 ? 'text-emerald-400' : 'text-[var(--text-main)]');
+        const pTxt = r.price !== null ? fmtPrice(r.price, 'STK:' + r.code) : '—';
+        const cTxt = r.chg !== null ? `${r.chg > 0 ? '+' : ''}${fmtPrice(r.chg, 'STK:' + r.code)}` : '—';
+        const pctTxt = r.chgPct !== null ? `${r.chgPct > 0 ? '+' : ''}${r.chgPct.toFixed(2)}%` : '—';
+        const subBadge = r.subName
+          ? `<span class="ml-1.5 px-1.5 py-0.2 rounded text-[9.5px] bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">${r.subName}</span>`
+          : '';
+        const starIcon = isIndividualRemovable ? '✕' : (r.inWatch ? '★' : '☆');
+        const starCls = isIndividualRemovable
+          ? 'text-[var(--text-dim)] hover:text-red-400'
+          : (r.inWatch ? 'text-amber-400' : 'text-[var(--text-dim)] hover:text-amber-300');
+        const candleSvg = renderDailyCandleSvg(r.open, r.high, r.low, r.price, r.chg);
+        return `
+          <tr data-code="${r.code}" class="cursor-pointer hover:bg-sky-500/10 transition ${isMatch ? 'bg-amber-400/10' : ''}">
+            <td class="pl-2.5 pr-1 py-1.5 text-center">
+              <button type="button" data-star="${r.code}" class="px-1 py-0.5 rounded text-xs ${starCls}" title="${isIndividualRemovable ? '從個別自選移除' : '加入／移出目前個別自選'}">${starIcon}</button>
+            </td>
+            <td class="px-2.5 py-1.5 whitespace-nowrap">
+              <span class="font-mono font-semibold text-sky-300">${r.code}</span>
+              <span class="ml-1 text-[9.5px] text-[var(--text-dim)]">${r.exchange}</span>
+            </td>
+            <td class="px-2.5 py-1.5 font-medium text-[var(--text-main)] whitespace-nowrap">${r.name}${subBadge}</td>
+            <td class="px-2.5 py-1 text-center">${candleSvg}</td>
+            <td class="px-3 py-1.5 text-right font-bold ${cCls}">${pTxt}</td>
+            <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${cTxt}</td>
+            <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${pctTxt}</td>
+            <td class="px-3 py-1.5 text-right hidden sm:table-cell text-[var(--text-muted)]">${r.open !== null ? fmtPrice(r.open, 'STK:' + r.code) : '—'}</td>
+            <td class="px-3 py-1.5 text-right hidden md:table-cell text-red-400/90">${r.high !== null ? fmtPrice(r.high, 'STK:' + r.code) : '—'}</td>
+            <td class="px-3 py-1.5 text-right hidden md:table-cell text-emerald-400/90">${r.low !== null ? fmtPrice(r.low, 'STK:' + r.code) : '—'}</td>
+            <td class="px-3 py-1.5 text-right text-[var(--text-main)]">${r.volume !== null ? fmtNum(r.volume) : '—'}</td>
+            <td class="px-3 py-1.5 text-right hidden lg:table-cell text-[10.5px]">
+              <span class="text-red-400">${r.bid1 !== null ? fmtPrice(r.bid1, 'STK:' + r.code) : '—'}</span>
+              <span class="text-[var(--text-dim)] mx-0.5">/</span>
+              <span class="text-emerald-400">${r.ask1 !== null ? fmtPrice(r.ask1, 'STK:' + r.code) : '—'}</span>
+            </td>
+          </tr>`;
+      }
+
+      function renderSectorQuotesTable() {
+        const tbody = document.getElementById('sectorQuotesTbody');
+        const statsEl = document.getElementById('sectorStatsBar');
+        const grp = getActiveSectorGroup();
+        const data = state.sectorBoard.data;
+        if (!tbody || !grp || !data) return;
+
+        const targetWg = getTargetWatchGroup();
+        const starSet = new Set(targetWg ? targetWg.codes : []);
+        const qFilter = state.sectorBoard.search.trim().toUpperCase();
+        const visibleCodes = getVisibleGroupCodes(grp);
+        const badgeEl = document.getElementById('sectorActiveBadge');
+
+        if (badgeEl) {
+          if (grp.isCustom) {
+            const secs = resolveCustomSections(grp);
+            badgeEl.textContent = state.sectorBoard.activeSubgroup
+              ? `${visibleCodes.length} 檔`
+              : `${secs.length} 組 · ${visibleCodes.length} 檔`;
+          } else {
+            badgeEl.textContent = state.sectorBoard.activeSubgroup
+              ? `${state.sectorBoard.activeSubgroup} ${visibleCodes.length} 檔`
+              : `${grp.codes.length} 檔`;
+          }
+        }
+
+        const allRows = visibleCodes.map(c => buildStockRowMetric(c, '', starSet));
+        const totalStats = summarizeRowsStats(allRows);
+        if (statsEl) {
+          if (totalStats.pctCnt > 0) {
+            const avg = totalStats.avg;
+            const avgCls = avg > 0 ? 'text-red-400' : (avg < 0 ? 'text-emerald-400' : '');
+            const srcMode = state.sectorBoard.lastFetchStr ? state.sectorBoard.lastFetchStr : (allRows[0]?.lastDate || '');
+            statsEl.innerHTML = `<span class="text-red-400 font-semibold">漲 ${totalStats.upCnt}</span> · 平 ${totalStats.flatCnt} · <span class="text-emerald-400 font-semibold">跌 ${totalStats.downCnt}</span> · 均幅 <span class="font-semibold ${avgCls}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>${srcMode ? ` · ${srcMode}` : ''}`;
+          } else {
+            statsEl.textContent = grp.isCustom ? '請從上方搜尋加入想擺在一起的市場族群（如 記憶體、CCL、封裝）' : '等待最新報價載入中';
+          }
+        }
 
         let html = '';
-        if (!rows.length) {
-          html = `<tr><td colspan="12" class="px-4 py-10 text-center text-[var(--text-dim)]">此族群目前沒有成員，可在上方輸入台股代號（例如 2330, 2603）或在其他族群按「☆」加入觀察</td></tr>`;
+        if (grp.isCustom && !state.sectorBoard.activeSubgroup) {
+          const secs = resolveCustomSections(grp);
+          if (!secs.length) {
+            html = `<tr><td colspan="12" class="px-4 py-12 text-center text-[var(--text-dim)]">此自選看板尚無任何族群。請在上方搜尋「記憶體 / CCL / 封裝」，或於任一市場族群按「☆」即可擺在一起觀察！</td></tr>`;
+          } else {
+            secs.forEach((sec, idx) => {
+              const secRows = sec.codes.map(c => buildStockRowMetric(c, sec.subMap[c] || '', starSet));
+              sortSectorRows(secRows);
+              const st = summarizeRowsStats(secRows);
+              const avgCls = st.avg > 0 ? 'text-red-400' : (st.avg < 0 ? 'text-emerald-400' : 'text-[var(--text-muted)]');
+              const stTxt = st.pctCnt > 0
+                ? `<span class="text-red-400">漲 ${st.upCnt}</span> / 平 ${st.flatCnt} / <span class="text-emerald-400">跌 ${st.downCnt}</span> · 均幅 <span class="${avgCls} font-semibold">${st.avg >= 0 ? '+' : ''}${st.avg.toFixed(2)}%</span>`
+                : '';
+              const ctrlBtns = sec.isIndividual
+                ? ''
+                : `
+                  <button type="button" data-sec-move="${sec.key}" data-delta="-1" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[10px]" title="上移此族群" ${idx === 0 ? 'disabled' : ''}>↑</button>
+                  <button type="button" data-sec-move="${sec.key}" data-delta="1" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[10px]" title="下移此族群">↓</button>
+                  <button type="button" data-sec-solo="${sec.key}" class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 hover:bg-indigo-500/30 text-[10px]">單看此組</button>
+                  <button type="button" data-sec-del="${sec.refId}" data-sec-sg="${sec.subgroup}" class="px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-red-400 text-[10px]" title="從此看板移出">移除 ✕</button>
+                `;
+              html += `
+                <tr class="bg-slate-800/80 border-y border-indigo-400/30">
+                  <td colspan="12" class="px-3 py-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2 text-[11.5px]">
+                        <span class="font-bold text-amber-300">▸ ${sec.name}</span>
+                        <span class="px-1.5 py-0.2 rounded text-[10px] bg-black/30 text-[var(--text-muted)]">${sec.codes.length} 檔</span>
+                        <span class="text-[10.5px]">${stTxt}</span>
+                      </div>
+                      <div class="flex items-center gap-1">${ctrlBtns}</div>
+                    </div>
+                  </td>
+                </tr>`;
+              secRows.forEach(r => {
+                html += buildStockRowHtml(r, qFilter, sec.isIndividual);
+              });
+            });
+          }
         } else {
-          rows.forEach(r => {
-            const isMatch = qFilter && (r.code.includes(qFilter) || r.name.toUpperCase().includes(qFilter));
-            const cCls = r.chg > 0 ? 'text-red-400' : (r.chg < 0 ? 'text-emerald-400' : 'text-[var(--text-main)]');
-            const pTxt = r.price !== null ? fmtPrice(r.price, 'STK:' + r.code) : '—';
-            const cTxt = r.chg !== null ? `${r.chg > 0 ? '+' : ''}${fmtPrice(r.chg, 'STK:' + r.code)}` : '—';
-            const pctTxt = r.chgPct !== null ? `${r.chgPct > 0 ? '+' : ''}${r.chgPct.toFixed(2)}%` : '—';
-            const subBadge = r.subName
-              ? `<span class="ml-1.5 px-1.5 py-0.2 rounded text-[9.5px] bg-indigo-500/15 text-indigo-300 border border-indigo-400/30">${r.subName}</span>`
-              : '';
-            const starIcon = grp.isCustom ? '✕' : (r.inWatch ? '★' : '☆');
-            const starCls = grp.isCustom
-              ? 'text-[var(--text-dim)] hover:text-red-400'
-              : (r.inWatch ? 'text-amber-400' : 'text-[var(--text-dim)] hover:text-amber-300');
-            const candleSvg = renderDailyCandleSvg(r.open, r.high, r.low, r.price, r.chg);
-            html += `
-              <tr data-code="${r.code}" class="cursor-pointer hover:bg-sky-500/10 transition ${isMatch ? 'bg-amber-400/10' : ''}">
-                <td class="pl-2.5 pr-1 py-1.5 text-center">
-                  <button type="button" data-star="${r.code}" class="px-1 py-0.5 rounded text-xs ${starCls}" title="${grp.isCustom ? '從此自選移除' : '加入／移出自選族群'}">${starIcon}</button>
-                </td>
-                <td class="px-2.5 py-1.5">
-                  <span class="font-mono font-semibold text-sky-300">${r.code}</span>
-                  <span class="ml-1 text-[9.5px] text-[var(--text-dim)]">${r.exchange}</span>
-                </td>
-                <td class="px-2.5 py-1.5 font-medium text-[var(--text-main)] whitespace-nowrap">${r.name}${subBadge}</td>
-                <td class="px-2 py-1 text-center">${candleSvg}</td>
-                <td class="px-3 py-1.5 text-right font-bold ${cCls}">${pTxt}</td>
-                <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${cTxt}</td>
-                <td class="px-3 py-1.5 text-right font-semibold ${cCls}">${pctTxt}</td>
-                <td class="px-3 py-1.5 text-right hidden sm:table-cell text-[var(--text-muted)]">${r.open !== null ? fmtPrice(r.open, 'STK:' + r.code) : '—'}</td>
-                <td class="px-3 py-1.5 text-right hidden md:table-cell text-red-400/90">${r.high !== null ? fmtPrice(r.high, 'STK:' + r.code) : '—'}</td>
-                <td class="px-3 py-1.5 text-right hidden md:table-cell text-emerald-400/90">${r.low !== null ? fmtPrice(r.low, 'STK:' + r.code) : '—'}</td>
-                <td class="px-3 py-1.5 text-right text-[var(--text-main)]">${r.volume !== null ? fmtNum(r.volume) : '—'}</td>
-                <td class="px-3 py-1.5 text-right hidden lg:table-cell text-[10.5px]">
-                  <span class="text-red-400">${r.bid1 !== null ? fmtPrice(r.bid1, 'STK:' + r.code) : '—'}</span>
-                  <span class="text-[var(--text-dim)] mx-0.5">/</span>
-                  <span class="text-emerald-400">${r.ask1 !== null ? fmtPrice(r.ask1, 'STK:' + r.code) : '—'}</span>
-                </td>
-              </tr>`;
-          });
+          const codeSubMap = {};
+          if (grp.isCustom) {
+            const matchedSec = resolveCustomSections(grp).find(s => s.key === state.sectorBoard.activeSubgroup);
+            if (matchedSec) Object.assign(codeSubMap, matchedSec.subMap);
+          } else if (Array.isArray(grp.subgroups)) {
+            grp.subgroups.forEach(sg => (sg.codes || []).forEach(c => { if (!codeSubMap[c]) codeSubMap[c] = sg.name; }));
+          }
+          const flatRows = visibleCodes.map(c => buildStockRowMetric(c, codeSubMap[c] || '', starSet));
+          sortSectorRows(flatRows);
+          if (!flatRows.length) {
+            html = `<tr><td colspan="12" class="px-4 py-10 text-center text-[var(--text-dim)]">此族群目前沒有成員</td></tr>`;
+          } else {
+            const isSoloIndiv = grp.isCustom && state.sectorBoard.activeSubgroup === '__INDIVIDUAL__';
+            flatRows.forEach(r => {
+              html += buildStockRowHtml(r, qFilter, isSoloIndiv);
+            });
+          }
         }
+
         tbody.innerHTML = html;
         tbody.querySelectorAll('button[data-star]').forEach(btn => {
           btn.addEventListener('click', (ev) => {
             ev.stopPropagation();
             toggleStockInWatchGroup(btn.dataset.star, grp.isCustom ? grp.id : '');
+          });
+        });
+        tbody.querySelectorAll('button[data-sec-move]').forEach(btn => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            moveGroupRefInWatch(btn.dataset.secMove, parseInt(btn.dataset.delta, 10));
+          });
+        });
+        tbody.querySelectorAll('button[data-sec-solo]').forEach(btn => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            state.sectorBoard.activeSubgroup = btn.dataset.secSolo;
+            renderSectorSubgroupBar();
+            renderSectorQuotesTable();
+            if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+          });
+        });
+        tbody.querySelectorAll('button[data-sec-del]').forEach(btn => {
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            toggleGroupRefInWatch(btn.dataset.secDel, btn.dataset.secSg || '', grp.id);
           });
         });
         tbody.querySelectorAll('tr[data-code]').forEach(tr => {
@@ -4468,7 +4838,23 @@
         document.getElementById('btnCloseSectorBoard').addEventListener('click', closeSectorBoard);
         document.getElementById('btnCloseSectorBoardRight').addEventListener('click', closeSectorBoard);
         document.getElementById('btnRefreshSector').addEventListener('click', refreshActiveSectorQuotes);
-        document.getElementById('btnCopyToWatchGroup').addEventListener('click', copyActiveGroupToWatchlist);
+        document.getElementById('btnPinGroupToWatch').addEventListener('click', () => {
+          const grp = getActiveSectorGroup();
+          if (grp && !grp.isCustom) {
+            toggleGroupRefInWatch(grp.id, state.sectorBoard.activeSubgroup || '');
+          }
+        });
+        const cgInput = document.getElementById('customGroupSearchInput');
+        const cgBox = document.getElementById('customGroupSuggestBox');
+        if (cgInput) {
+          cgInput.addEventListener('focus', () => renderGroupSuggestDropdown(cgInput.value));
+          cgInput.addEventListener('input', (e) => renderGroupSuggestDropdown(e.target.value));
+        }
+        document.addEventListener('click', (e) => {
+          if (cgBox && cgInput && !cgBox.contains(e.target) && e.target !== cgInput) {
+            cgBox.classList.add('hidden');
+          }
+        });
         document.getElementById('btnCustomWatchAdd').addEventListener('click', () => {
           addInputsToCurrentWatchGroup(document.getElementById('customWatchAddInput').value);
         });
