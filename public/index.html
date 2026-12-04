@@ -1074,6 +1074,14 @@
           autoRefresh: true,
           timer: null
         },
+        shioaji: {
+          enabled: false,
+          ready: false,
+          ws: null,
+          wsConnected: false,
+          reconnectTimer: null,
+          sectorRenderTimer: null
+        },
         // 4 Pane configs
         panes: [
           createPane(0, '60m'),
@@ -1367,9 +1375,11 @@
         TIMEFRAMES.forEach(tf => {
           const bars = getBars(state.contract, tf.id);
           if (!bars.length) return;
+          const tickTw = getTaiwanParts(tickTs);
+          const skipOffHoursIntradayPush = stockMeta.isStock && (tf.id === '5m' || tf.id === '60m') && (tickTw.h > 13 || (tickTw.h === 13 && tickTw.min >= 30) || tickTw.h < 9);
           const bucketTs = getBarBucketTs(tickTs, tf.id);
           const last = bars[bars.length - 1];
-          if (bucketTs > last.ts) {
+          if (bucketTs > last.ts && !skipOffHoursIntradayPush) {
             const tw = getTaiwanParts(bucketTs);
             const sess = stockMeta.isStock ? (stockMeta.exchange || '上市') : ((tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤');
             bars.push({
@@ -2166,6 +2176,7 @@
           if (mode === 'stock') {
             loadMarketGroupsData();
             loadRealStockData(state.contract);
+            if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
           } else {
             loadRealIntraday(state.contract);
             loadRealHistory(state.contract);
@@ -2210,6 +2221,7 @@
         if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
           loadMarketGroupsData();
           loadRealStockData(state.contract);
+          if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
         } else {
           const cfg = getContractMeta(state.contract);
           showToast(`已切換台股：${cfg.code} ${cfg.name}`);
@@ -2352,6 +2364,7 @@
         document.getElementById('sectorActiveTitle').textContent = `${grp.catName} · ${grp.name}`;
         document.getElementById('sectorActiveBadge').textContent = `${grp.codes.length} 檔`;
         renderSectorQuotesTable();
+        if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
 
         if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
         const channels = grp.codes.slice(0, 120).map(code => {
@@ -2489,11 +2502,12 @@
         refreshActiveSectorQuotes();
 
         if (state.sectorBoard.timer) clearInterval(state.sectorBoard.timer);
+        const sectorMs = state.shioaji.enabled ? 1500 : 5000;
         state.sectorBoard.timer = setInterval(() => {
           if (state.sectorBoard.open && state.sectorBoard.autoRefresh) {
             refreshActiveSectorQuotes();
           }
-        }, 5000);
+        }, sectorMs);
       }
 
       function closeSectorBoard() {
@@ -2507,6 +2521,149 @@
           clearInterval(state.sectorBoard.timer);
           state.sectorBoard.timer = null;
         }
+      }
+
+      // ============================================================
+      // 5C. SHIOAJI REALTIME WEBSOCKET BRIDGE (LOCAL)
+      // ============================================================
+      function sendShioajiWs(payload) {
+        if (state.shioaji.ws && state.shioaji.ws.readyState === WebSocket.OPEN) {
+          try {
+            state.shioaji.ws.send(JSON.stringify(payload));
+          } catch (e) {}
+        }
+      }
+
+      function syncShioajiSubscriptions() {
+        if (!state.shioaji.enabled || !state.shioaji.wsConnected) return;
+        if (isStockMode() && state.stockSymbol) {
+          sendShioajiWs({ type: 'subscribe', symbol: state.stockSymbol });
+        }
+        if (state.sectorBoard.open) {
+          const grp = getActiveSectorGroup();
+          if (grp && Array.isArray(grp.codes) && grp.codes.length) {
+            sendShioajiWs({ type: 'subscribe_group', codes: grp.codes.slice(0, 40) });
+          }
+        }
+      }
+
+      function scheduleSectorTableRender() {
+        if (state.shioaji.sectorRenderTimer || !state.sectorBoard.open) return;
+        state.shioaji.sectorRenderTimer = setTimeout(() => {
+          state.shioaji.sectorRenderTimer = null;
+          if (state.sectorBoard.open) renderSectorQuotesTable();
+        }, 200);
+      }
+
+      function handleShioajiWsMessage(msg) {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'hello') {
+          state.shioaji.ready = !!msg.ready;
+          if (msg.ready) syncShioajiSubscriptions();
+          return;
+        }
+        if (msg.type === 'tick' && msg.symbol && msg.price > 0) {
+          const prevQ = state.sectorBoard.quotes[msg.symbol] || {};
+          state.sectorBoard.quotes[msg.symbol] = Object.assign(prevQ, {
+            code: msg.symbol,
+            name: msg.name || prevQ.name || msg.symbol,
+            exchange: msg.exchange || prevQ.exchange || '上市',
+            price: msg.price,
+            refPrice: msg.refPrice || prevQ.refPrice,
+            chg: msg.chg ?? prevQ.chg ?? null,
+            chgPct: msg.chgPct ?? prevQ.chgPct ?? null,
+            open: msg.open ?? prevQ.open ?? null,
+            high: msg.high ?? prevQ.high ?? null,
+            low: msg.low ?? prevQ.low ?? null,
+            volume: msg.totalVol ?? prevQ.volume ?? null,
+            time: msg.time || prevQ.time || ''
+          });
+          state.sectorBoard.lastFetchStr = msg.time || new Date().toTimeString().slice(0, 8);
+          scheduleSectorTableRender();
+
+          if (isStockMode() && state.stockSymbol === msg.symbol) {
+            state.live.mode = 'proxy';
+            state.live.connectedLive = true;
+            state.live.statusText = '⚡ 永豐 Shioaji 即時推播';
+            applyLiveTick(Number(msg.price), Number(msg.vol || 1), {
+              refPrice: Number(msg.refPrice || state.live.refPrice),
+              open: Number(msg.open || state.live.sessionOpen || msg.price),
+              high: Number(msg.high || msg.price),
+              low: Number(msg.low || msg.price),
+              totalVol: Number(msg.totalVol || state.live.sessionVol),
+              quoteTime: msg.time || '',
+              bids: state.live.bids,
+              asks: state.live.asks
+            });
+          }
+          return;
+        }
+        if (msg.type === 'bidask' && msg.symbol) {
+          const prevQ = state.sectorBoard.quotes[msg.symbol];
+          if (prevQ) {
+            if (Array.isArray(msg.bids) && msg.bids[0]) prevQ.bid1 = msg.bids[0].price;
+            if (Array.isArray(msg.asks) && msg.asks[0]) prevQ.ask1 = msg.asks[0].price;
+            scheduleSectorTableRender();
+          }
+          if (isStockMode() && state.stockSymbol === msg.symbol) {
+            if (Array.isArray(msg.bids) && msg.bids.length) state.live.bids = msg.bids;
+            if (Array.isArray(msg.asks) && msg.asks.length) state.live.asks = msg.asks;
+            state.live.lastUpdateStr = msg.time || new Date().toTimeString().slice(0, 8);
+            state.live.statusText = '⚡ 永豐 Shioaji 即時五檔';
+            updateLiveTickerUI();
+          }
+        }
+      }
+
+      function connectShioajiWs() {
+        if (!state.shioaji.enabled) return;
+        if (state.shioaji.ws && (state.shioaji.ws.readyState === WebSocket.OPEN || state.shioaji.ws.readyState === WebSocket.CONNECTING)) {
+          return;
+        }
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+        state.shioaji.ws = ws;
+        ws.onopen = () => {
+          state.shioaji.wsConnected = true;
+          syncShioajiSubscriptions();
+          if (isStockMode()) {
+            state.live.statusText = '⚡ 永豐 Shioaji 已連線';
+            updateLiveTickerUI();
+          }
+        };
+        ws.onmessage = (ev) => {
+          try {
+            handleShioajiWsMessage(JSON.parse(ev.data));
+          } catch (e) {}
+        };
+        ws.onclose = () => {
+          state.shioaji.wsConnected = false;
+          state.shioaji.ws = null;
+          if (state.shioaji.enabled && !state.shioaji.reconnectTimer) {
+            state.shioaji.reconnectTimer = setTimeout(() => {
+              state.shioaji.reconnectTimer = null;
+              connectShioajiWs();
+            }, 2500);
+          }
+        };
+      }
+
+      async function initLocalShioajiBridge() {
+        const host = window.location.hostname;
+        if (host !== '127.0.0.1' && host !== 'localhost') return;
+        try {
+          const res = await fetch('/api/bridge-status', { cache: 'no-store' });
+          if (!res.ok) return;
+          const info = await res.json();
+          if (info && info.broker === 'Sinopac Shioaji') {
+            state.shioaji.enabled = true;
+            state.shioaji.ready = !!info.ready;
+            connectShioajiWs();
+            if (!info.ready) {
+              setTimeout(initLocalShioajiBridge, 2000);
+            }
+          }
+        } catch (e) {}
       }
 
       function isMarketTradingNow(stockMode) {
@@ -2534,6 +2691,14 @@
           const marketOpen = isMarketTradingNow(stockMode);
 
           if (state.live.mode === 'proxy') {
+            if (stockMode && state.shioaji.enabled && state.shioaji.wsConnected) {
+              const targetTxt = marketOpen ? '⚡ 永豐 Shioaji 即時推播連線中' : '⚡ 永豐 Shioaji 已連線（盤後顯示最新收盤）';
+              if (!state.live.statusText.includes('永豐 Shioaji')) {
+                state.live.statusText = targetTxt;
+                updateLiveTickerUI();
+              }
+              return;
+            }
             if (!marketOpen) {
               // 收盤期間不重複洗版也不模擬跳動
               const closedTxt = stockMode ? '台股已收盤 · 顯示最新收盤報價' : '期貨休盤中 · 顯示最新收盤報價';
@@ -4112,6 +4277,7 @@
         bindEvents();
         rebuildPanesDOM();
         updateLiveTickerUI();
+        initLocalShioajiBridge();
 
         if (window.location.hash === '#stock') {
           switchMarketMode('stock');

@@ -1,0 +1,590 @@
+"""
+永豐金 Shioaji 本機極速即時報價橋接伺服器 (HTTP + WebSocket)
+- 靜態託管 public/ 看盤網頁於 http://127.0.0.1:8765/#stock
+- 透過永豐 Shioaji 推播毫秒級台股逐筆 Tick 與五檔 (ws://127.0.0.1:8765/ws)
+- 提供 /api/stock-quote 與 /api/stock-batch（直接呼叫 Shioaji snapshots + 即時快取）
+- 轉發 /api/stock-history、/api/quote、/api/intraday 至線上代理伺服器，期貨與歷史 K 線完整相容
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import threading
+import time
+import webbrowser
+from datetime import datetime, timezone
+from typing import Any
+
+import aiohttp
+from aiohttp import web
+import shioaji as sj
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PUBLIC_DIR = os.path.join(BASE_DIR, "public")
+SCRIPTS_DIR = os.path.join(BASE_DIR, "scripts")
+KEYS_FILE = os.path.join(SCRIPTS_DIR, "shioaji_keys.json")
+UPSTREAM_ORIGIN = "https://txf-live.pages.dev"
+MAX_GROUP_SUBS = 40
+
+
+def load_credentials() -> tuple[str, str]:
+    api_key = os.environ.get("SJ_API_KEY", "").strip()
+    secret_key = os.environ.get("SJ_SEC_KEY", "").strip()
+    if api_key and secret_key:
+        return api_key, secret_key
+    if os.path.exists(KEYS_FILE):
+        with open(KEYS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        api_key = str(data.get("api_key", "")).strip()
+        secret_key = str(data.get("secret_key", "")).strip()
+    if not api_key or not secret_key:
+        raise RuntimeError(
+            "找不到永豐 API Key / Secret Key，請先執行「點我測試永豐即時報價.bat」並勾選記住金鑰。"
+        )
+    return api_key, secret_key
+
+
+class ShioajiBridge:
+    """Manages a single Shioaji production session and fans out ticks/bidasks to WebSocket clients."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, simulation: bool = False):
+        self.loop = loop
+        self.simulation = simulation
+        self.api: sj.Shioaji | None = None
+        self.ready = False
+        self.error: str | None = None
+        self.lock = threading.RLock()
+        self.quote_cache: dict[str, dict[str, Any]] = {}
+        self.primary_sub: str | None = None
+        self.group_subs: list[str] = []
+        self.active_tick_subs: set[str] = set()
+        self.active_bidask_subs: set[str] = set()
+        self.clients: dict[web.WebSocketResponse, dict[str, Any]] = {}
+
+    def _contract_meta(self, contract: Any) -> tuple[str, str, float]:
+        ex_raw = str(getattr(contract, "exchange", "TSE"))
+        ex_label = "上櫃" if "OTC" in ex_raw else "上市"
+        name = str(getattr(contract, "name", "") or getattr(contract, "code", ""))
+        ref = float(getattr(contract, "reference", 0) or 0)
+        return name, ex_label, ref
+
+    def _get_contract(self, code: str):
+        if not self.api or not self.ready:
+            return None
+        clean = str(code or "").strip().upper()
+        if not clean:
+            return None
+        c = self.api.Contracts.Stocks.get(clean)
+        if c is None:
+            try:
+                c = self.api.Contracts.Stocks[clean]
+            except Exception:
+                c = None
+        return c
+
+    def _fmt_time(self, t_val: Any) -> str:
+        s = str(t_val or "")
+        if len(s) >= 8 and ":" in s:
+            return s[:8]
+        return datetime.now().strftime("%H:%M:%S")
+
+    def _update_cache_from_snapshot(self, contract: Any, snap: Any) -> dict[str, Any]:
+        code = str(snap.code)
+        name, ex_label, ref = self._contract_meta(contract)
+        close_p = float(getattr(snap, "close", 0) or 0)
+        chg = float(getattr(snap, "change_price", 0) or 0)
+        if ref <= 0 and close_p > 0:
+            ref = round(close_p - chg, 4)
+        open_p = float(getattr(snap, "open", 0) or close_p)
+        high_p = float(getattr(snap, "high", 0) or close_p)
+        low_p = float(getattr(snap, "low", 0) or close_p)
+        vol = int(getattr(snap, "total_volume", 0) or 0)
+        tick_vol = int(getattr(snap, "volume", 0) or 0)
+        buy_p = float(getattr(snap, "buy_price", 0) or 0)
+        buy_v = int(getattr(snap, "buy_volume", 0) or 0)
+        sell_p = float(getattr(snap, "sell_price", 0) or 0)
+        sell_v = int(getattr(snap, "sell_volume", 0) or 0)
+
+        prev = self.quote_cache.get(code, {})
+        bids = prev.get("bids") or ([{"price": buy_p, "vol": buy_v}] if buy_p > 0 else [])
+        asks = prev.get("asks") or ([{"price": sell_p, "vol": sell_v}] if sell_p > 0 else [])
+        if buy_p > 0 and bids:
+            bids[0] = {"price": buy_p, "vol": bids[0].get("vol", buy_v) or buy_v}
+        if sell_p > 0 and asks:
+            asks[0] = {"price": sell_p, "vol": asks[0].get("vol", sell_v) or sell_v}
+
+        ts_ns = int(getattr(snap, "ts", 0) or 0)
+        t_str = (
+            datetime.fromtimestamp(ts_ns / 1e9, timezone.utc).strftime("%H:%M:%S")
+            if ts_ns > 1_000_000_000_000
+            else datetime.now().strftime("%H:%M:%S")
+        )
+
+        entry = {
+            "symbol": code,
+            "name": name,
+            "exchange": ex_label,
+            "price": close_p,
+            "refPrice": ref,
+            "open": open_p,
+            "high": high_p,
+            "low": low_p,
+            "volume": vol,
+            "tickVol": tick_vol,
+            "chg": round(close_p - ref, 4) if ref > 0 else chg,
+            "chgPct": round(((close_p - ref) / ref) * 100, 2) if ref > 0 else float(getattr(snap, "change_rate", 0) or 0),
+            "time": t_str,
+            "source": "永豐 Shioaji",
+            "bids": bids,
+            "asks": asks,
+            "bid1": buy_p if buy_p > 0 else (bids[0]["price"] if bids else None),
+            "ask1": sell_p if sell_p > 0 else (asks[0]["price"] if asks else None),
+        }
+        self.quote_cache[code] = entry
+        return entry
+
+    def connect_sync(self):
+        try:
+            api_key, secret_key = load_credentials()
+            api = sj.Shioaji(simulation=self.simulation)
+            self.api = api
+            accounts = api.login(api_key=api_key, secret_key=secret_key, subscribe_trade=False)
+            print(f"[Shioaji] 登入成功 (simulation={self.simulation})，帳戶數={len(accounts)}", flush=True)
+
+            @api.on_tick_stk_v1()
+            def _on_tick(exchange, tick):
+                try:
+                    code = str(tick.code)
+                    price = float(getattr(tick, "close", 0) or 0)
+                    if price <= 0:
+                        return
+                    contract = self._get_contract(code)
+                    name, ex_label, ref = self._contract_meta(contract) if contract else (code, "上市", 0.0)
+                    prev = self.quote_cache.get(code, {})
+                    if ref <= 0:
+                        ref = float(prev.get("refPrice", 0) or price)
+                    open_p = float(getattr(tick, "open", 0) or prev.get("open", 0) or price)
+                    high_p = float(getattr(tick, "high", 0) or max(prev.get("high", price), price))
+                    low_p = float(getattr(tick, "low", 0) or min(prev.get("low", price), price))
+                    total_vol = int(getattr(tick, "total_volume", 0) or prev.get("volume", 0) or 0)
+                    vol = int(getattr(tick, "volume", 0) or 1)
+                    t_str = self._fmt_time(getattr(tick, "time", None))
+
+                    entry = dict(prev)
+                    entry.update(
+                        {
+                            "symbol": code,
+                            "name": name,
+                            "exchange": ex_label,
+                            "price": price,
+                            "refPrice": ref,
+                            "open": open_p,
+                            "high": high_p,
+                            "low": low_p,
+                            "volume": total_vol,
+                            "tickVol": vol,
+                            "chg": round(price - ref, 4) if ref > 0 else 0,
+                            "chgPct": round(((price - ref) / ref) * 100, 2) if ref > 0 else 0,
+                            "time": t_str,
+                            "source": "永豐 Shioaji",
+                        }
+                    )
+                    self.quote_cache[code] = entry
+                    payload = {
+                        "type": "tick",
+                        "symbol": code,
+                        "name": name,
+                        "exchange": ex_label,
+                        "price": price,
+                        "vol": vol,
+                        "totalVol": total_vol,
+                        "open": open_p,
+                        "high": high_p,
+                        "low": low_p,
+                        "refPrice": ref,
+                        "chg": entry["chg"],
+                        "chgPct": entry["chgPct"],
+                        "time": t_str,
+                        "simtrade": bool(getattr(tick, "simtrade", 0)),
+                    }
+                    self.loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(payload))
+                except Exception as exc:
+                    print(f"[on_tick 錯誤] {exc}", flush=True)
+
+            @api.on_bidask_stk_v1()
+            def _on_bidask(exchange, bidask):
+                try:
+                    code = str(bidask.code)
+                    bids = []
+                    for p, v in zip(getattr(bidask, "bid_price", []) or [], getattr(bidask, "bid_volume", []) or []):
+                        fp = float(p or 0)
+                        if fp > 0:
+                            bids.append({"price": fp, "vol": int(v or 0)})
+                    asks = []
+                    for p, v in zip(getattr(bidask, "ask_price", []) or [], getattr(bidask, "ask_volume", []) or []):
+                        fp = float(p or 0)
+                        if fp > 0:
+                            asks.append({"price": fp, "vol": int(v or 0)})
+                    t_str = self._fmt_time(getattr(bidask, "time", None))
+
+                    prev = self.quote_cache.get(code)
+                    if prev is not None:
+                        if bids:
+                            prev["bids"] = bids[:5]
+                            prev["bid1"] = bids[0]["price"]
+                        if asks:
+                            prev["asks"] = asks[:5]
+                            prev["ask1"] = asks[0]["price"]
+
+                    payload = {
+                        "type": "bidask",
+                        "symbol": code,
+                        "bids": bids[:5],
+                        "asks": asks[:5],
+                        "time": t_str,
+                        "simtrade": bool(getattr(bidask, "simtrade", 0)),
+                    }
+                    self.loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(payload))
+                except Exception as exc:
+                    print(f"[on_bidask 錯誤] {exc}", flush=True)
+
+            self.ready = True
+            self.error = None
+        except Exception as exc:
+            self.ready = False
+            self.error = f"{type(exc).__name__}: {exc}"
+            print(f"[Shioaji 連線失敗] {self.error}", flush=True)
+
+    def _safe_unsub(self, code: str, bidask_only: bool = False):
+        c = self._get_contract(code)
+        if not c or not self.api:
+            return
+        try:
+            if code in self.active_bidask_subs:
+                self.api.unsubscribe(c, quote_type=sj.QuoteType.BidAsk, version=sj.QuoteVersion.v1)
+                self.active_bidask_subs.discard(code)
+            if not bidask_only and code in self.active_tick_subs:
+                self.api.unsubscribe(c, quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+                self.active_tick_subs.discard(code)
+        except Exception:
+            pass
+
+    def subscribe_primary_sync(self, code: str) -> dict[str, Any] | None:
+        with self.lock:
+            if not self.ready or not self.api:
+                return None
+            clean = str(code or "").strip().upper()
+            c = self._get_contract(clean)
+            if c is None:
+                return None
+
+            if self.primary_sub and self.primary_sub != clean:
+                old = self.primary_sub
+                self._safe_unsub(old, bidask_only=(old in self.group_subs))
+
+            self.primary_sub = clean
+            if clean not in self.active_tick_subs:
+                self.api.subscribe(c, quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+                self.active_tick_subs.add(clean)
+            if clean not in self.active_bidask_subs:
+                self.api.subscribe(c, quote_type=sj.QuoteType.BidAsk, version=sj.QuoteVersion.v1)
+                self.active_bidask_subs.add(clean)
+
+            snaps = self.api.snapshots([c])
+            if snaps:
+                return self._update_cache_from_snapshot(c, snaps[0])
+            return self.quote_cache.get(clean)
+
+    def subscribe_group_sync(self, codes: list[str]):
+        with self.lock:
+            if not self.ready or not self.api:
+                return
+            desired = []
+            for raw in codes[:MAX_GROUP_SUBS]:
+                clean = str(raw or "").strip().upper()
+                if clean and clean not in desired and self._get_contract(clean) is not None:
+                    desired.append(clean)
+
+            for old in list(self.active_tick_subs):
+                if old != self.primary_sub and old not in desired:
+                    self._safe_unsub(old, bidask_only=False)
+
+            for code in desired:
+                if code not in self.active_tick_subs:
+                    c = self._get_contract(code)
+                    if c is not None:
+                        try:
+                            self.api.subscribe(c, quote_type=sj.QuoteType.Tick, version=sj.QuoteVersion.v1)
+                            self.active_tick_subs.add(code)
+                        except Exception:
+                            pass
+            self.group_subs = desired
+
+    def fetch_batch_sync(self, codes: list[str]) -> dict[str, dict[str, Any]]:
+        with self.lock:
+            if not self.ready or not self.api:
+                return {}
+            contracts = []
+            cmap = {}
+            for raw in codes[:120]:
+                clean = str(raw or "").strip().upper()
+                c = self._get_contract(clean)
+                if c is not None:
+                    contracts.append(c)
+                    cmap[clean] = c
+            if not contracts:
+                return {}
+
+            quotes: dict[str, dict[str, Any]] = {}
+            # Shioaji snapshots handles dozens/hundreds smoothly; chunk by 80 to keep RTT crisp
+            for i in range(0, len(contracts), 80):
+                chunk = contracts[i : i + 80]
+                snaps = self.api.snapshots(chunk)
+                for s in snaps:
+                    c = cmap.get(str(s.code))
+                    if c is not None:
+                        entry = self._update_cache_from_snapshot(c, s)
+                        quotes[entry["symbol"]] = {
+                            "code": entry["symbol"],
+                            "name": entry["name"],
+                            "exchange": entry["exchange"],
+                            "price": entry["price"],
+                            "refPrice": entry["refPrice"],
+                            "chg": entry["chg"],
+                            "chgPct": entry["chgPct"],
+                            "open": entry["open"],
+                            "high": entry["high"],
+                            "low": entry["low"],
+                            "volume": entry["volume"],
+                            "bid1": entry["bid1"],
+                            "ask1": entry["ask1"],
+                            "time": entry["time"],
+                        }
+            return quotes
+
+    async def broadcast(self, payload: dict[str, Any]):
+        if not self.clients:
+            return
+        sym = payload.get("symbol")
+        kind = payload.get("type")
+        txt = json.dumps(payload, ensure_ascii=False)
+        dead = []
+        for ws, prefs in list(self.clients.items()):
+            primary = prefs.get("symbol")
+            group = prefs.get("group", set())
+            if kind == "bidask" and primary != sym:
+                continue
+            if kind == "tick" and primary != sym and sym not in group:
+                continue
+            try:
+                await ws.send_str(txt)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.pop(ws, None)
+
+    def logout(self):
+        with self.lock:
+            if self.api is not None:
+                try:
+                    self.api.logout()
+                except Exception:
+                    pass
+                self.api = None
+                self.ready = False
+
+
+def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
+    app = web.Application()
+    http_session: aiohttp.ClientSession | None = None
+
+    async def on_startup(_app: web.Application):
+        nonlocal http_session
+        http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, bridge.connect_sync)
+        if bridge.ready and open_browser:
+            webbrowser.open("http://127.0.0.1:8765/#stock")
+
+    async def on_cleanup(_app: web.Application):
+        bridge.logout()
+        if http_session is not None:
+            await http_session.close()
+
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+
+    async def handle_index(_request: web.Request) -> web.Response:
+        path = os.path.join(PUBLIC_DIR, "index.html")
+        with open(path, "r", encoding="utf-8") as f:
+            html = f.read()
+        return web.Response(
+            text=html,
+            content_type="text/html",
+            charset="utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def handle_status(_request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "ok": bridge.ready,
+                "ready": bridge.ready,
+                "broker": "Sinopac Shioaji",
+                "simulation": bridge.simulation,
+                "primary": bridge.primary_sub,
+                "groupCount": len(bridge.group_subs),
+                "error": bridge.error,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def handle_stock_quote(request: web.Request) -> web.Response:
+        sym = str(request.query.get("symbol", "")).strip().upper()
+        if not sym:
+            return web.json_response({"error": "Missing symbol"}, status=400)
+        if not bridge.ready:
+            return await proxy_upstream(request)
+        loop = asyncio.get_running_loop()
+        entry = await loop.run_in_executor(None, bridge.subscribe_primary_sync, sym)
+        if not entry or not entry.get("price"):
+            return await proxy_upstream(request)
+        return web.json_response(entry, headers={"Cache-Control": "no-store"})
+
+    async def handle_stock_batch(request: web.Request) -> web.Response:
+        ex_ch = str(request.query.get("ex_ch", "")).strip()
+        if not ex_ch:
+            return web.json_response({"quotes": {}}, headers={"Cache-Control": "no-store"})
+        if not bridge.ready:
+            return await proxy_upstream(request)
+        codes = []
+        for token in ex_ch.split("|"):
+            # ex_ch items look like tse_2330.tw or otc_8069.tw
+            part = token.split("_")[-1].split(".")[0].strip().upper()
+            if part:
+                codes.append(part)
+        loop = asyncio.get_running_loop()
+        quotes = await loop.run_in_executor(None, bridge.fetch_batch_sync, codes)
+        return web.json_response(
+            {"quotes": quotes, "source": "永豐 Shioaji"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def proxy_upstream(request: web.Request) -> web.Response:
+        assert http_session is not None
+        target = f"{UPSTREAM_ORIGIN}{request.rel_url}"
+        try:
+            async with http_session.get(target) as resp:
+                body = await resp.read()
+                ctype = resp.headers.get("Content-Type", "application/json")
+                return web.Response(
+                    body=body,
+                    status=resp.status,
+                    headers={"Content-Type": ctype, "Cache-Control": "no-store"},
+                )
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=502)
+
+    async def handle_ws(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=25)
+        await ws.prepare(request)
+        prefs: dict[str, Any] = {"symbol": bridge.primary_sub, "group": set()}
+        bridge.clients[ws] = prefs
+        loop = asyncio.get_running_loop()
+        try:
+            await ws.send_str(
+                json.dumps(
+                    {"type": "hello", "ready": bridge.ready, "broker": "Sinopac Shioaji"},
+                    ensure_ascii=False,
+                )
+            )
+            async for msg in ws:
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                try:
+                    data = json.loads(msg.data)
+                except Exception:
+                    continue
+                mtype = data.get("type")
+                if mtype == "subscribe":
+                    sym = str(data.get("symbol", "")).strip().upper()
+                    if sym:
+                        prefs["symbol"] = sym
+                        entry = await loop.run_in_executor(None, bridge.subscribe_primary_sync, sym)
+                        if entry and entry.get("price"):
+                            await ws.send_str(
+                                json.dumps(
+                                    {
+                                        "type": "tick",
+                                        "symbol": sym,
+                                        "name": entry["name"],
+                                        "exchange": entry["exchange"],
+                                        "price": entry["price"],
+                                        "vol": entry["tickVol"],
+                                        "totalVol": entry["volume"],
+                                        "open": entry["open"],
+                                        "high": entry["high"],
+                                        "low": entry["low"],
+                                        "refPrice": entry["refPrice"],
+                                        "chg": entry["chg"],
+                                        "chgPct": entry["chgPct"],
+                                        "time": entry["time"],
+                                        "simtrade": False,
+                                    },
+                                    ensure_ascii=False,
+                                )
+                            )
+                            if entry.get("bids") or entry.get("asks"):
+                                await ws.send_str(
+                                    json.dumps(
+                                        {
+                                            "type": "bidask",
+                                            "symbol": sym,
+                                            "bids": entry.get("bids", []),
+                                            "asks": entry.get("asks", []),
+                                            "time": entry["time"],
+                                        },
+                                        ensure_ascii=False,
+                                    )
+                                )
+                elif mtype == "subscribe_group":
+                    codes = [str(c).strip().upper() for c in (data.get("codes") or []) if str(c).strip()]
+                    prefs["group"] = set(codes[:MAX_GROUP_SUBS])
+                    await loop.run_in_executor(None, bridge.subscribe_group_sync, codes)
+        finally:
+            bridge.clients.pop(ws, None)
+        return ws
+
+    app.router.add_get("/", handle_index)
+    app.router.add_get("/api/bridge-status", handle_status)
+    app.router.add_get("/api/stock-quote", handle_stock_quote)
+    app.router.add_get("/api/stock-batch", handle_stock_batch)
+    app.router.add_get("/api/stock-history", proxy_upstream)
+    app.router.add_get("/api/history", proxy_upstream)
+    app.router.add_get("/api/quote", proxy_upstream)
+    app.router.add_get("/api/intraday", proxy_upstream)
+    app.router.add_get("/ws", handle_ws)
+    app.router.add_static("/data/", path=os.path.join(PUBLIC_DIR, "data"), show_index=False)
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description="永豐金 Shioaji 本機極速即時報價橋接伺服器")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true", help="啟動後不自動開啟瀏覽器")
+    parser.add_argument("--sim", action="store_true", help="改用模擬環境 (simulation=True)")
+    args = parser.parse_args()
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    bridge = ShioajiBridge(loop=loop, simulation=args.sim)
+    app = make_app(bridge, open_browser=not args.no_browser)
+    print(f"=== 啟動永豐 Shioaji 即時橋接伺服器：http://127.0.0.1:{args.port}/#stock ===", flush=True)
+    web.run_app(app, host="127.0.0.1", port=args.port, loop=loop, print=None)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,8 @@
 scripts/tx00_5m_raw.txt
 scripts/fetch_status.log
 scripts/stock_quote_test.log
+scripts/shioaji_test.log
+scripts/shioaji_keys.json
 scripts/*.bat
 scripts/__pycache__/
 *.pyc
