@@ -1033,6 +1033,7 @@
         },
         live: {
           mode: 'sim', // 'sim' | 'proxy' | 'custom'
+          userForcedSim: false,
           customUrl: '',
           intervalMs: 1000,
           session: 'auto',
@@ -1048,7 +1049,7 @@
           bids: [],
           asks: [],
           lastUpdateStr: '03:29:27',
-          statusText: '即時模擬串流（基準：期交所 39,153）',
+          statusText: '顯示基準行情',
           connectedLive: false
         },
         liveByContract: {},
@@ -1476,7 +1477,10 @@
             state.live.sessionLow = roundForSymbol(Number(data.low || liveP), expectedContract);
           }
           state.live.connectedLive = true;
-          state.live.statusText = `已連線即時報價 (${data.source || (stockMode ? 'TWSE MIS' : 'TAIFEX MIS 代理')})`;
+          const closedMarket = !isMarketTradingNow(stockMode);
+          state.live.statusText = closedMarket
+            ? (stockMode ? `台股已收盤 · 顯示最新收盤報價 (${data.source || 'TWSE MIS'})` : `期貨休盤中 · 顯示最新收盤報價 (${data.source || 'TAIFEX MIS'})`)
+            : `已連線即時報價 (${data.source || (stockMode ? 'TWSE MIS' : 'TAIFEX MIS 代理')})`;
           applyLiveTick(price, Number(data.tickVol || 1), {
             refPrice: Number(data.refPrice || state.live.refPrice),
             open: Number(data.open || state.live.sessionOpen),
@@ -2504,6 +2508,19 @@
         }
       }
 
+      function isMarketTradingNow(stockMode) {
+        const tw = getTaiwanParts(Date.now());
+        const hm = tw.h * 100 + tw.min;
+        if (stockMode) {
+          // 台股現貨：週一至週五 08:55 ~ 13:35
+          return tw.dow >= 1 && tw.dow <= 5 && hm >= 855 && hm <= 1335;
+        }
+        // 台指期貨：日盤 08:40~13:46 (週一~五)；夜盤 14:55~次日05:05 (週一至週六05:05)
+        if (tw.dow === 0) return false;
+        if (tw.dow === 6) return hm <= 505;
+        return (hm >= 840 && hm <= 1346) || hm >= 1455 || (tw.dow >= 2 && hm <= 505);
+      }
+
       function startLiveEngine() {
         if (state.live.timer) {
           clearInterval(state.live.timer);
@@ -2512,25 +2529,54 @@
         const runTick = async () => {
           if (state.live.paused) return;
           const activeContract = state.contract;
+          const stockMode = isStockMode();
+          const marketOpen = isMarketTradingNow(stockMode);
+
           if (state.live.mode === 'proxy') {
-            const url = isStockMode()
+            if (!marketOpen) {
+              // 收盤期間不重複洗版也不模擬跳動
+              const closedTxt = stockMode ? '台股已收盤 · 顯示最新收盤報價' : '期貨休盤中 · 顯示最新收盤報價';
+              if (!state.live.statusText.includes('收盤') && !state.live.statusText.includes('休盤')) {
+                state.live.statusText = closedTxt;
+                updateLiveTickerUI();
+              }
+              return;
+            }
+            const url = stockMode
               ? `/api/stock-quote?symbol=${encodeURIComponent(state.stockSymbol)}`
               : `/api/quote?symbol=${encodeURIComponent(activeContract)}&session=${state.live.session}`;
             const ok = await pollLiveEndpoint(url, false, activeContract);
             if (!ok && state.contract === activeContract) {
-              state.live.statusText = '代理未回應 · 自動降級模擬即時串流';
-              stepSimulatedTick();
+              if (state.live.statusText !== '即時報價連線重試中…') {
+                state.live.statusText = '即時報價連線重試中…';
+                updateLiveTickerUI();
+              }
             }
           } else if (state.live.mode === 'custom' && state.live.customUrl.startsWith('https://')) {
+            if (!marketOpen) return;
             const ok = await pollLiveEndpoint(state.live.customUrl, false, activeContract);
             if (!ok && state.contract === activeContract) {
-              state.live.statusText = '自訂 API 未回應 · 模擬即時串流中';
-              stepSimulatedTick();
+              if (state.live.statusText !== '自訂 API 未回應 · 等待重試中…') {
+                state.live.statusText = '自訂 API 未回應 · 等待重試中…';
+                updateLiveTickerUI();
+              }
             }
           } else {
             const cfg = getContractMeta(activeContract);
-            state.live.statusText = `即時模擬串流（基準：${cfg.code} ${fmtPrice(cfg.basePrice, activeContract)}）`;
-            stepSimulatedTick();
+            // 僅於使用者明確選擇「內建即時模擬串流」或純預覽環境且盤中時才模擬跳動；收盤時間停止亂跳假價格
+            const allowAutoSim = (window.location.protocol === 'file:' || window.location.hostname.includes('googleusercontent')) && marketOpen;
+            if (state.live.userForcedSim || allowAutoSim) {
+              state.live.statusText = `即時模擬串流（基準：${cfg.code} ${fmtPrice(cfg.basePrice, activeContract)}）`;
+              stepSimulatedTick();
+            } else {
+              const steadyTxt = !marketOpen
+                ? (stockMode ? '台股已收盤 · 顯示最新收盤基準' : '期貨休盤中 · 顯示最新收盤基準')
+                : '靜態預覽模式（無即時代理，模擬已關閉）';
+              if (state.live.statusText !== steadyTxt) {
+                state.live.statusText = steadyTxt;
+                updateLiveTickerUI();
+              }
+            }
           }
         };
         state.live.timer = setInterval(runTick, state.live.intervalMs);
@@ -3968,6 +4014,7 @@
         });
         document.getElementById('btnSaveLiveSettings').addEventListener('click', () => {
           state.live.mode = document.getElementById('liveModeSelect').value;
+          state.live.userForcedSim = (state.live.mode === 'sim');
           state.live.customUrl = document.getElementById('customApiUrl').value.trim();
           state.live.intervalMs = parseInt(document.getElementById('liveIntervalSelect').value, 10) || 1000;
           state.live.session = document.getElementById('sessionSelect').value;
