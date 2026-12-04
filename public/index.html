@@ -573,7 +573,7 @@
     <!-- 3D. Sector / Group Quote Board Overlay (Active when user clicks 族群報價) -->
     <section id="sectorBoardPanel" class="hidden absolute inset-0 z-30 bg-[var(--bg-app)] flex-col md:flex-row min-h-0 min-w-0 overflow-hidden">
       <!-- Left Group Explorer -->
-      <div id="sectorLeftSidebar" class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--bg-panel)] flex flex-col max-h-[42vh] md:max-h-none">
+      <div id="sectorLeftSidebar" class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--bg-panel)] flex flex-col max-h-[48vh] md:max-h-none min-h-0">
         <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
           <div>
             <div class="font-bold text-xs text-[var(--text-main)]">全市場族群分類</div>
@@ -584,7 +584,29 @@
         <div class="p-2 border-b border-[var(--border)] space-y-1.5 shrink-0">
           <div id="sectorCategoryTabs" class="flex flex-wrap gap-1 text-[10px]"></div>
         </div>
-        <div id="sectorGroupList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-[11px]"></div>
+        <div id="sectorGroupList" class="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5 text-[11px]"></div>
+
+        <!-- Bottom Live Sector Leaderboard Dock -->
+        <div id="sectorRankDock" class="shrink-0 border-t border-[var(--border)] bg-[#0b1019] flex flex-col h-[225px] sm:h-[258px]">
+          <div class="px-2.5 py-1.5 border-b border-[var(--border)] bg-[#0f1623] flex items-center justify-between gap-1 shrink-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-bold text-[11px] text-amber-300 truncate">即時族群排行</span>
+              <span id="rankDockTime" class="text-[9.5px] text-[var(--text-dim)] tabular"></span>
+            </div>
+            <div id="rankScopeTabs" class="flex items-center gap-0.5 text-[10px] shrink-0">
+              <button type="button" data-rank-scope="hot" class="px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 font-bold">熱門</button>
+              <button type="button" data-rank-scope="ind" class="px-1.5 py-0.5 rounded text-[var(--text-muted)] hover:text-white">產業</button>
+              <button type="button" data-rank-scope="watch" class="px-1.5 py-0.5 rounded text-[var(--text-muted)] hover:text-white">自選</button>
+              <button id="btnToggleRankDock" type="button" class="ml-0.5 px-1 py-0.5 rounded text-[var(--text-muted)] hover:text-white" title="收合／展開即時排行">▾</button>
+            </div>
+          </div>
+          <div id="rankMetricTabs" class="px-2 py-1 border-b border-[var(--border)] flex items-center gap-1 text-[10px] shrink-0">
+            <button type="button" data-rank-metric="avgPct" class="flex-1 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-400/50 font-bold" title="依族群平均漲跌幅%由強到弱排列，看當下誰最強勢">漲跌強弱</button>
+            <button type="button" data-rank-metric="turnoverEok" class="flex-1 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-white" title="依族群當日總成交金額（億元）排名，看大資金停泊重心">成交值(億)</button>
+            <button type="button" data-rank-metric="volRatio" class="flex-1 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-white" title="最推薦抓資金轉熱：預估當日成交值 ÷ 近5日均成交值，排除權值股偏差、專抓今天突然爆量湧入的新主流！">🔥爆量比</button>
+          </div>
+          <div id="sectorRankList" class="flex-1 min-h-0 overflow-y-auto p-1 space-y-0.5 text-[10.5px] tabular"></div>
+        </div>
       </div>
 
       <!-- Right Group Quotes Table -->
@@ -1193,6 +1215,13 @@
           autoRefresh: true,
           expanded: false,
           inFlight: false,
+          rankScope: 'hot',
+          rankMetric: 'avgPct',
+          rankCollapsed: false,
+          serverRankings: {},
+          rankTimer: null,
+          rankRenderTimer: null,
+          rankLastFetchAt: 0,
           returnOrigin: null,
           timer: null
         },
@@ -2804,7 +2833,7 @@
         state.sectorBoard.loading = true;
         state.sectorBoard.loadPromise = (async () => {
           try {
-            const res = await fetch('/data/market_groups.json?v=20261204_audited', { cache: 'default' });
+            const res = await fetch('/data/market_groups.json?v=20261205_vol', { cache: 'default' });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const json = await res.json();
             state.sectorBoard.data = json;
@@ -3704,6 +3733,7 @@
         }
 
         tbody.innerHTML = html;
+        scheduleRankDockRender();
       }
 
       async function openStockFromSector(code) {
@@ -3751,6 +3781,238 @@
         }
       }
 
+      function getTwIntradayVolFactor() {
+        const tw = getTaiwanParts(Date.now());
+        if (tw.dow === 0 || tw.dow === 6) return { open: false, factor: 1 };
+        const hm = tw.h * 100 + tw.min;
+        if (hm < 900 || hm > 1335) return { open: false, factor: 1 };
+        const elapsed = (tw.h - 9) * 60 + tw.min;
+        return { open: true, factor: Math.max(0.12, Math.min(1, elapsed / 270)) };
+      }
+
+      function computeGroupMetricsClient(codes) {
+        const data = state.sectorBoard.data;
+        if (!data || !Array.isArray(codes) || !codes.length) {
+          return { avgPct: 0, upCnt: 0, downCnt: 0, flatCnt: 0, pricedCnt: 0, turnoverEok: 0, volRatio: 0 };
+        }
+        const { open: mktOpen, factor } = getTwIntradayVolFactor();
+        let pctSum = 0;
+        let pctCnt = 0;
+        let upCnt = 0;
+        let downCnt = 0;
+        let flatCnt = 0;
+        let turnoverWon = 0;
+        let avg5TurnoverWon = 0;
+
+        codes.forEach(code => {
+          const base = data.stocks?.[code];
+          const live = state.sectorBoard.quotes[code];
+          const px = live ? Number(live.price) : (base && base[3] !== null && base[3] !== undefined ? Number(base[3]) : null);
+          const prevC = live?.refPrice ?? (base && base[8] !== null && base[8] !== undefined ? Number(base[8]) : null);
+          let chgPct = (live && live.chgPct !== null && live.chgPct !== undefined) ? Number(live.chgPct) : null;
+          if (chgPct === null && px !== null && prevC > 0) {
+            chgPct = ((px - prevC) / prevC) * 100;
+          }
+          const vol = live?.volume ?? (base && base[9] !== null && base[9] !== undefined ? Number(base[9]) : 0);
+          const avgV5 = (base && base[10] !== null && base[10] !== undefined) ? Number(base[10]) : vol;
+
+          if (chgPct !== null && Number.isFinite(chgPct)) {
+            pctSum += chgPct;
+            pctCnt++;
+            if (chgPct > 0) upCnt++;
+            else if (chgPct < 0) downCnt++;
+            else flatCnt++;
+          }
+          if (px !== null && px > 0) {
+            if (vol > 0) turnoverWon += px * vol * 1000;
+            const refP = (prevC && prevC > 0) ? prevC : px;
+            if (avgV5 > 0) avg5TurnoverWon += refP * avgV5 * 1000;
+          }
+        });
+
+        const avgPct = pctCnt > 0 ? Math.round((pctSum / pctCnt) * 100) / 100 : 0;
+        const turnoverEok = Math.round((turnoverWon / 1e8) * 100) / 100;
+        const avg5Eok = avg5TurnoverWon / 1e8;
+        const estEok = (mktOpen && factor > 0) ? (turnoverEok / factor) : turnoverEok;
+        const volRatio = avg5Eok > 0.05 ? Math.round((estEok / avg5Eok) * 100) / 100 : 0;
+        return { avgPct, upCnt, downCnt, flatCnt, pricedCnt: pctCnt, turnoverEok, volRatio };
+      }
+
+      function scheduleRankDockRender() {
+        if (state.sectorBoard.rankRenderTimer || !state.sectorBoard.open || state.sectorBoard.rankCollapsed) return;
+        state.sectorBoard.rankRenderTimer = setTimeout(() => {
+          state.sectorBoard.rankRenderTimer = null;
+          if (state.sectorBoard.open) renderSectorRankDock();
+        }, 550);
+      }
+
+      async function refreshSectorRankingsFromServer(force = false) {
+        if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+        const scope = state.sectorBoard.rankScope || 'hot';
+        const cat = scope === 'ind' ? '官方產業' : '熱門核心題材';
+        if (!force && state.sectorBoard.serverRankings[cat] && !isMarketTradingNow(true)) {
+          return;
+        }
+        try {
+          const res = await fetch(`/api/sector-rankings?cat=${encodeURIComponent(cat)}`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const payload = await res.json();
+          if (payload && Array.isArray(payload.groups)) {
+            state.sectorBoard.serverRankings[cat] = payload;
+            state.sectorBoard.rankLastFetchAt = Date.now();
+            const timeEl = document.getElementById('rankDockTime');
+            if (timeEl && payload.ts) timeEl.textContent = payload.ts.slice(0, 5);
+            if (state.sectorBoard.open) renderSectorRankDock();
+          }
+        } catch (err) {}
+      }
+
+      function renderSectorRankDock() {
+        const listEl = document.getElementById('sectorRankList');
+        const dockEl = document.getElementById('sectorRankDock');
+        const toggleBtn = document.getElementById('btnToggleRankDock');
+        const data = state.sectorBoard.data;
+        if (!listEl || !dockEl) return;
+
+        const collapsed = !!state.sectorBoard.rankCollapsed;
+        dockEl.classList.toggle('h-[225px]', !collapsed);
+        dockEl.classList.toggle('sm:h-[258px]', !collapsed);
+        listEl.classList.toggle('hidden', collapsed);
+        document.getElementById('rankMetricTabs')?.classList.toggle('hidden', collapsed);
+        if (toggleBtn) toggleBtn.textContent = collapsed ? '▴' : '▾';
+
+        document.querySelectorAll('#rankScopeTabs button[data-rank-scope]').forEach(b => {
+          const active = b.dataset.rankScope === state.sectorBoard.rankScope;
+          b.className = active
+            ? 'px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 font-bold'
+            : 'px-1.5 py-0.5 rounded text-[var(--text-muted)] hover:text-white';
+        });
+        document.querySelectorAll('#rankMetricTabs button[data-rank-metric]').forEach(b => {
+          const m = b.dataset.rankMetric;
+          const active = m === state.sectorBoard.rankMetric;
+          if (!active) {
+            b.className = 'flex-1 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-white transition';
+          } else if (m === 'avgPct') {
+            b.className = 'flex-1 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-400/50 font-bold transition';
+          } else if (m === 'turnoverEok') {
+            b.className = 'flex-1 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/50 font-bold transition';
+          } else {
+            b.className = 'flex-1 py-0.5 rounded bg-indigo-500/25 text-indigo-300 border border-indigo-400/50 font-bold transition';
+          }
+        });
+
+        if (collapsed || !data) return;
+
+        const scope = state.sectorBoard.rankScope || 'hot';
+        const metric = state.sectorBoard.rankMetric || 'avgPct';
+        let items = [];
+
+        if (scope === 'watch') {
+          const wg = getTargetWatchGroup();
+          const secs = wg ? resolveCustomSections({ catName: '自選族群', isCustom: true, ...wg }) : [];
+          const hotSrvMap = {};
+          (state.sectorBoard.serverRankings['熱門核心題材']?.groups || []).forEach(x => { hotSrvMap[x.id] = x; });
+          items = secs.map(sec => {
+            const clientM = computeGroupMetricsClient(sec.codes);
+            const hasLiveInSec = sec.codes.some(c => !!state.sectorBoard.quotes[c]);
+            const srv = (!sec.subgroup && hotSrvMap[sec.refId]) ? hotSrvMap[sec.refId] : null;
+            const m = (!hasLiveInSec && srv) ? srv : clientM;
+            return {
+              key: sec.key,
+              catName: '自選族群',
+              groupId: wg.id,
+              subKey: sec.key,
+              name: sec.name,
+              count: sec.codes.length,
+              avgPct: m.avgPct || 0,
+              turnoverEok: m.turnoverEok || 0,
+              volRatio: m.volRatio || 0,
+              isWatch: true
+            };
+          });
+        } else {
+          const catName = scope === 'ind' ? '官方產業' : '熱門核心題材';
+          const srvList = state.sectorBoard.serverRankings[catName]?.groups;
+          const srvMap = {};
+          if (Array.isArray(srvList)) {
+            srvList.forEach(x => { srvMap[x.id] = x; });
+          }
+          const catGroups = data.categories?.[catName] || [];
+          items = catGroups.map(g => {
+            const srv = srvMap[g.id];
+            const hasActiveLive = g.id === state.sectorBoard.activeGroupId && g.codes.some(c => !!state.sectorBoard.quotes[c]);
+            const m = (srv && !hasActiveLive) ? srv : computeGroupMetricsClient(g.codes);
+            return {
+              key: g.id,
+              catName,
+              groupId: g.id,
+              subKey: '',
+              name: g.name,
+              count: g.codes.length,
+              avgPct: m.avgPct || 0,
+              turnoverEok: m.turnoverEok || 0,
+              volRatio: m.volRatio || 0,
+              isWatch: false
+            };
+          });
+        }
+
+        if (!items.length) {
+          listEl.innerHTML = `<div class="p-3 text-center text-[var(--text-dim)]">${scope === 'watch' ? '尚未加入自選族群' : '暫無排行資料'}</div>`;
+          return;
+        }
+
+        items.sort((a, b) => (b[metric] - a[metric]) || (b.turnoverEok - a.turnoverEok));
+
+        const fmtValEok = (eok) => {
+          if (eok >= 1000) return `${Math.round(eok)}億`;
+          if (eok >= 100) return `${eok.toFixed(0)}億`;
+          if (eok >= 10) return `${eok.toFixed(1)}億`;
+          return `${eok.toFixed(2)}億`;
+        };
+
+        let html = '';
+        items.forEach((it, idx) => {
+          const rankNum = idx + 1;
+          const rankCls = rankNum === 1
+            ? 'text-amber-300 font-bold'
+            : (rankNum === 2 ? 'text-slate-200 font-bold' : (rankNum === 3 ? 'text-amber-500 font-bold' : 'text-[var(--text-dim)]'));
+          const pctCls = it.avgPct > 0 ? 'text-red-400' : (it.avgPct < 0 ? 'text-emerald-400' : 'text-[var(--text-muted)]');
+          const pctStr = `${it.avgPct > 0 ? '+' : ''}${it.avgPct.toFixed(2)}%`;
+
+          let mainMetricHtml = '';
+          let subMetricHtml = '';
+          if (metric === 'avgPct') {
+            mainMetricHtml = `<span class="font-bold ${pctCls}">${pctStr}</span>`;
+            subMetricHtml = `<span class="text-[9.5px] text-[var(--text-dim)]">${fmtValEok(it.turnoverEok)}</span>`;
+          } else if (metric === 'turnoverEok') {
+            mainMetricHtml = `<span class="font-bold text-amber-300">${fmtValEok(it.turnoverEok)}</span>`;
+            subMetricHtml = `<span class="text-[9.5px] ${pctCls}">${pctStr}</span>`;
+          } else {
+            const vrCls = it.volRatio >= 1.5 ? 'text-amber-300' : (it.volRatio >= 1.15 ? 'text-sky-300' : 'text-[var(--text-main)]');
+            mainMetricHtml = `<span class="font-bold ${vrCls}">${it.volRatio.toFixed(2)}x</span>`;
+            subMetricHtml = `<span class="text-[9.5px] ${pctCls}">${pctStr}</span>`;
+          }
+
+          const isCurrent = it.isWatch
+            ? (state.sectorBoard.activeCat === '自選族群' && state.sectorBoard.activeSubgroup === it.subKey)
+            : (state.sectorBoard.activeGroupId === it.groupId && state.sectorBoard.activeCat === it.catName);
+
+          html += `
+            <button type="button" data-rank-cat="${escHtml(it.catName)}" data-rank-gid="${escHtml(it.groupId)}" data-rank-sub="${escHtml(it.subKey)}" class="w-full flex items-center justify-between gap-1.5 px-1.5 py-1 rounded text-left transition ${isCurrent ? 'bg-sky-500/20 border border-sky-400/50' : 'hover:bg-[var(--bg-hover)] border border-transparent'}">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-4 text-right shrink-0 text-[10px] ${rankCls}">${rankNum}</span>
+                <span class="truncate text-[var(--text-main)] font-medium">${escHtml(it.name)}</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${subMetricHtml}
+                <span class="w-12 text-right">${mainMetricHtml}</span>
+              </div>
+            </button>`;
+        });
+        listEl.innerHTML = html;
+      }
+
       async function openSectorBoard() {
         if (state.market !== 'stock') switchMarketMode('stock');
         const panel = document.getElementById('sectorBoardPanel');
@@ -3764,6 +4026,8 @@
         renderSectorCategoryTabs();
         renderSectorGroupList();
         refreshActiveSectorQuotes(true);
+        renderSectorRankDock();
+        refreshSectorRankingsFromServer(true);
 
         if (state.sectorBoard.timer) clearInterval(state.sectorBoard.timer);
         const sectorMs = state.shioaji.enabled ? 3000 : 6000;
@@ -3772,6 +4036,13 @@
             refreshActiveSectorQuotes(false);
           }
         }, sectorMs);
+
+        if (state.sectorBoard.rankTimer) clearInterval(state.sectorBoard.rankTimer);
+        state.sectorBoard.rankTimer = setInterval(() => {
+          if (state.sectorBoard.open && state.sectorBoard.autoRefresh && !state.sectorBoard.rankCollapsed && isMarketTradingNow(true)) {
+            refreshSectorRankingsFromServer(false);
+          }
+        }, 8000);
       }
 
       function setSectorBoardExpanded(expanded) {
@@ -3866,6 +4137,14 @@
           clearInterval(state.sectorBoard.timer);
           state.sectorBoard.timer = null;
         }
+        if (state.sectorBoard.rankTimer) {
+          clearInterval(state.sectorBoard.rankTimer);
+          state.sectorBoard.rankTimer = null;
+        }
+        if (state.sectorBoard.rankRenderTimer) {
+          clearTimeout(state.sectorBoard.rankRenderTimer);
+          state.sectorBoard.rankRenderTimer = null;
+        }
         if (state.shioaji.lastGroupKey) {
           state.shioaji.lastGroupKey = '';
           sendShioajiWs({ type: 'subscribe_group', codes: [] });
@@ -3917,7 +4196,10 @@
         if (state.shioaji.sectorRenderTimer || !state.sectorBoard.open) return;
         state.shioaji.sectorRenderTimer = setTimeout(() => {
           state.shioaji.sectorRenderTimer = null;
-          if (state.sectorBoard.open) renderSectorQuotesTable();
+          if (state.sectorBoard.open) {
+            renderSectorQuotesTable();
+            scheduleRankDockRender();
+          }
         }, 450);
       }
 
@@ -5461,6 +5743,37 @@
         });
         document.getElementById('btnSectorPrevGroup').addEventListener('click', () => cycleSectorGroup(-1));
         document.getElementById('btnSectorNextGroup').addEventListener('click', () => cycleSectorGroup(1));
+        document.getElementById('rankScopeTabs').addEventListener('click', (ev) => {
+          const btn = ev.target.closest('button[data-rank-scope]');
+          if (!btn) return;
+          state.sectorBoard.rankScope = btn.dataset.rankScope;
+          state.sectorBoard.rankCollapsed = false;
+          renderSectorRankDock();
+          if (btn.dataset.rankScope !== 'watch') {
+            refreshSectorRankingsFromServer(false);
+          }
+        });
+        document.getElementById('rankMetricTabs').addEventListener('click', (ev) => {
+          const btn = ev.target.closest('button[data-rank-metric]');
+          if (!btn) return;
+          state.sectorBoard.rankMetric = btn.dataset.rankMetric;
+          renderSectorRankDock();
+        });
+        document.getElementById('btnToggleRankDock').addEventListener('click', () => {
+          state.sectorBoard.rankCollapsed = !state.sectorBoard.rankCollapsed;
+          renderSectorRankDock();
+        });
+        document.getElementById('sectorRankList').addEventListener('click', (ev) => {
+          const rowBtn = ev.target.closest('button[data-rank-gid]');
+          if (!rowBtn) return;
+          state.sectorBoard.activeCat = rowBtn.dataset.rankCat;
+          state.sectorBoard.activeGroupId = rowBtn.dataset.rankGid;
+          state.sectorBoard.activeSubgroup = rowBtn.dataset.rankSub || '';
+          renderSectorCategoryTabs();
+          renderSectorGroupList();
+          refreshActiveSectorQuotes(true);
+          renderSectorRankDock();
+        });
         document.getElementById('btnSectorBoard').addEventListener('click', () => {
           if (state.sectorBoard.open) closeSectorBoard();
           else openSectorBoard();

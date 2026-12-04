@@ -16,8 +16,10 @@ import threading
 import time
 import urllib.request
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
+
+TZ_TW = timezone(timedelta(hours=8))
 
 import aiohttp
 from aiohttp import web
@@ -67,6 +69,10 @@ class ShioajiBridge:
         self.active_tick_subs: set[str] = set()
         self.active_bidask_subs: set[str] = set()
         self.clients: dict[web.WebSocketResponse, dict[str, Any]] = {}
+        self._groups_data: dict[str, Any] | None = None
+        self._groups_mtime: float = 0.0
+        self._ranking_last_snap: dict[str, float] = {}
+        self._ranking_lock = threading.Lock()
 
     @staticmethod
     def _extract_book_levels(prices: Any, vols: Any) -> list[dict[str, Any]]:
@@ -453,6 +459,157 @@ class ShioajiBridge:
                         }
             return quotes
 
+    def _ensure_groups_loaded(self) -> dict[str, Any] | None:
+        json_path = os.path.join(PUBLIC_DIR, "data", "market_groups.json")
+        try:
+            mtime = os.path.getmtime(json_path)
+            if self._groups_data is None or mtime > self._groups_mtime:
+                with open(json_path, "r", encoding="utf-8") as f:
+                    self._groups_data = json.load(f)
+                self._groups_mtime = mtime
+        except Exception:
+            pass
+        return self._groups_data
+
+    @staticmethod
+    def _tw_intraday_factor() -> tuple[bool, float]:
+        now = datetime.now(tz=TZ_TW)
+        if now.weekday() >= 5:
+            return False, 1.0
+        hm = now.hour * 100 + now.minute
+        if hm < 900 or hm > 1335:
+            return False, 1.0
+        elapsed = (now.hour - 9) * 60 + now.minute + (now.second / 60.0)
+        factor = max(0.12, min(1.0, elapsed / 270.0))
+        return True, round(factor, 4)
+
+    def get_sector_rankings_sync(self, cat_name: str = "熱門核心題材") -> dict[str, Any]:
+        gdata = self._ensure_groups_loaded()
+        if not gdata:
+            return {"groups": [], "ts": datetime.now(tz=TZ_TW).strftime("%H:%M:%S")}
+
+        cats = gdata.get("categories", {})
+        target_cats = [cat_name] if cat_name in cats else ["熱門核心題材"]
+        groups = []
+        target_codes: list[str] = []
+        seen_codes: set[str] = set()
+        for cn in target_cats:
+            for g in cats.get(cn, []):
+                groups.append((cn, g))
+                for c in g.get("codes", []):
+                    if c not in seen_codes:
+                        seen_codes.add(c)
+                        target_codes.append(c)
+
+        market_open, intraday_factor = self._tw_intraday_factor()
+        now_ts = time.time()
+        ttl = 8.0 if market_open else 300.0
+        cache_key = ",".join(target_cats)
+
+        with self._ranking_lock:
+            last_t = self._ranking_last_snap.get(cache_key, 0.0)
+            if self.ready and self.api and (now_t_diff := now_ts - last_t) >= ttl and target_codes:
+                contracts = []
+                cmap = {}
+                for code in target_codes:
+                    c = self._get_contract(code)
+                    if c is not None:
+                        contracts.append(c)
+                        cmap[str(c.code)] = c
+                for i in range(0, len(contracts), 120):
+                    chunk = contracts[i : i + 120]
+                    with self.lock:
+                        if not self.ready or not self.api:
+                            break
+                        try:
+                            snaps = self.api.snapshots(chunk)
+                            for s in snaps:
+                                c = cmap.get(str(s.code))
+                                if c is not None:
+                                    self._update_cache_from_snapshot(c, s)
+                        except Exception:
+                            pass
+                    time.sleep(0.01)
+                self._ranking_last_snap[cache_key] = time.time()
+
+        stocks_base = gdata.get("stocks", {})
+        ranked = []
+        for cn, g in groups:
+            pct_sum = 0.0
+            pct_cnt = 0
+            up_cnt = 0
+            down_cnt = 0
+            flat_cnt = 0
+            turnover_won = 0.0
+            avg5_turnover_won = 0.0
+
+            for code in g.get("codes", []):
+                base = stocks_base.get(code)
+                live = self.quote_cache.get(code)
+                price = None
+                chg_pct = None
+                vol = 0
+                prev_c = None
+
+                if live and live.get("price"):
+                    price = float(live["price"])
+                    chg_pct = float(live.get("chgPct") or 0.0)
+                    vol = int(live.get("volume") or 0)
+                    prev_c = float(live.get("refPrice") or price)
+                elif base and len(base) >= 9 and base[3] is not None:
+                    price = float(base[3])
+                    prev_c = float(base[8]) if base[8] else None
+                    if prev_c and prev_c > 0:
+                        chg_pct = ((price - prev_c) / prev_c) * 100.0
+                    vol = int(base[9]) if len(base) > 9 and base[9] is not None else 0
+
+                if chg_pct is not None:
+                    pct_sum += chg_pct
+                    pct_cnt += 1
+                    if chg_pct > 0:
+                        up_cnt += 1
+                    elif chg_pct < 0:
+                        down_cnt += 1
+                    else:
+                        flat_cnt += 1
+
+                if price is not None and price > 0:
+                    if vol > 0:
+                        turnover_won += price * vol * 1000.0
+                    avg_v5 = int(base[10]) if (base and len(base) > 10 and base[10] is not None) else vol
+                    ref_p = prev_c if (prev_c and prev_c > 0) else price
+                    if avg_v5 > 0:
+                        avg5_turnover_won += ref_p * avg_v5 * 1000.0
+
+            avg_pct = round(pct_sum / pct_cnt, 2) if pct_cnt > 0 else 0.0
+            turnover_eok = round(turnover_won / 1e8, 2)
+            avg5_eok = avg5_turnover_won / 1e8
+            est_turnover_eok = (turnover_eok / intraday_factor) if (market_open and intraday_factor > 0) else turnover_eok
+            vol_ratio = round(est_turnover_eok / avg5_eok, 2) if avg5_eok > 0.05 else 0.0
+
+            ranked.append(
+                {
+                    "id": g["id"],
+                    "name": g["name"],
+                    "catName": cn,
+                    "count": len(g.get("codes", [])),
+                    "pricedCnt": pct_cnt,
+                    "avgPct": avg_pct,
+                    "upCnt": up_cnt,
+                    "downCnt": down_cnt,
+                    "flatCnt": flat_cnt,
+                    "turnoverEok": turnover_eok,
+                    "volRatio": vol_ratio,
+                }
+            )
+
+        return {
+            "ts": datetime.now(tz=TZ_TW).strftime("%H:%M:%S"),
+            "marketOpen": market_open,
+            "intradayFactor": intraday_factor,
+            "groups": ranked,
+        }
+
     def subscribe_futures_sync(self) -> dict[str, Any] | None:
         with self.lock:
             if not self.ready or not self.api:
@@ -596,6 +753,12 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         if not entry or not entry.get("price"):
             return await proxy_upstream(request)
         return web.json_response(entry, headers={"Cache-Control": "no-store"})
+
+    async def handle_sector_rankings(request: web.Request) -> web.Response:
+        cat = str(request.query.get("cat", "熱門核心題材")).strip() or "熱門核心題材"
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(None, bridge.get_sector_rankings_sync, cat)
+        return web.json_response(payload, headers={"Cache-Control": "no-store"})
 
     async def handle_stock_batch(request: web.Request) -> web.Response:
         ex_ch = str(request.query.get("ex_ch", "")).strip()
@@ -762,6 +925,7 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
     app.router.add_get("/api/bridge-status", handle_status)
     app.router.add_get("/api/stock-quote", handle_stock_quote)
     app.router.add_get("/api/stock-batch", handle_stock_batch)
+    app.router.add_get("/api/sector-rankings", handle_sector_rankings)
     app.router.add_get("/api/stock-history", proxy_upstream)
     app.router.add_get("/api/history", proxy_upstream)
     app.router.add_get("/api/quote", handle_futures_quote)

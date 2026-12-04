@@ -475,12 +475,12 @@ def build_subgroups(g_type, g_name, sorted_codes, all_stocks):
 
 
 def load_latest_daily_ohlc(conn):
-    """Fetch latest daily OHLC and previous trading day's close for every stock in tw_stocks.db."""
+    """Fetch latest daily OHLC, previous close, latest volume, and prior 5D average volume for every stock."""
     ohlc_map = {}
     rows = conn.execute(
         """
         WITH ranked AS (
-            SELECT code, date, open, high, low, close,
+            SELECT code, date, open, high, low, close, volume,
                    ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
             FROM daily_prices
         )
@@ -490,13 +490,17 @@ def load_latest_daily_ohlc(conn):
                MAX(CASE WHEN rn = 1 THEN low END) AS l1,
                MAX(CASE WHEN rn = 1 THEN close END) AS c1,
                MAX(CASE WHEN rn = 1 THEN date END) AS d1,
-               MAX(CASE WHEN rn = 2 THEN close END) AS prev_c
+               MAX(CASE WHEN rn = 2 THEN close END) AS prev_c,
+               MAX(CASE WHEN rn = 1 THEN volume END) AS v1,
+               AVG(CASE WHEN rn BETWEEN 2 AND 6 AND volume > 0 THEN volume END) AS avg_v5
         FROM ranked
-        WHERE rn <= 2
+        WHERE rn <= 6
         GROUP BY code
         """
     ).fetchall()
-    for code, o1, h1, l1, c1, d1, prev_c in rows:
+    for code, o1, h1, l1, c1, d1, prev_c, v1, avg_v5 in rows:
+        v1_int = int(v1) if v1 is not None else 0
+        avg5_int = int(round(avg_v5)) if avg_v5 is not None else v1_int
         ohlc_map[code] = {
             "open": round(float(o1), 4) if o1 is not None else None,
             "high": round(float(h1), 4) if h1 is not None else None,
@@ -504,6 +508,8 @@ def load_latest_daily_ohlc(conn):
             "close": round(float(c1), 4) if c1 is not None else None,
             "date": d1 or "",
             "prev_close": round(float(prev_c), 4) if prev_c is not None else None,
+            "last_vol": v1_int,
+            "avg_vol5": avg5_int,
         }
     return ohlc_map
 
@@ -550,6 +556,8 @@ def main():
             "high": o_info.get("high") if o_info.get("high") is not None else close_v,
             "low": o_info.get("low") if o_info.get("low") is not None else close_v,
             "prev_close": o_info.get("prev_close") if o_info.get("prev_close") is not None else close_v,
+            "last_vol": o_info.get("last_vol", 0),
+            "avg_vol5": o_info.get("avg_vol5", 0),
             "bar_count": bcount,
         }
 
@@ -693,6 +701,8 @@ def main():
             s["high"],
             s["low"],
             s["prev_close"],
+            s["last_vol"],
+            s["avg_vol5"],
         ]
 
     public_payload = {
