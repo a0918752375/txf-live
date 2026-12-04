@@ -292,9 +292,10 @@
 
       <!-- Stock Selector (Taiwan Stocks) -->
       <div id="stockSelectorWrap" class="hidden items-center gap-1 shrink-0">
-        <select id="stockPresetSelect" class="max-w-[132px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
-        <input id="stockCodeInput" type="text" maxlength="8" placeholder="代號 2330" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] font-mono uppercase focus:outline-none focus:border-sky-400" />
+        <select id="stockPresetSelect" class="max-w-[116px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
+        <input id="stockCodeInput" type="text" maxlength="16" placeholder="代號或股名" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] uppercase focus:outline-none focus:border-sky-400" />
         <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0">查詢</button>
+        <button id="btnSectorBoard" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/60 hover:bg-indigo-500/40 transition shrink-0" title="開啟 256 個市場族群即時報價看板">族群報價</button>
       </div>
 
       <!-- Layout Selector -->
@@ -493,6 +494,65 @@
 
     <!-- 3C. Central Multi-Chart Container -->
     <section id="chartsGrid" class="flex-1 min-w-0 min-h-0 grid gap-1 p-1 bg-[var(--bg-app)]"></section>
+
+    <!-- 3D. Sector / Group Quote Board Overlay (Active when user clicks 族群報價) -->
+    <section id="sectorBoardPanel" class="hidden absolute inset-0 z-30 bg-[var(--bg-app)] flex-col md:flex-row min-h-0 min-w-0 overflow-hidden">
+      <!-- Left Group Explorer -->
+      <div class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--bg-panel)] flex flex-col max-h-[42vh] md:max-h-none">
+        <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+          <div>
+            <div class="font-bold text-xs text-[var(--text-main)]">全市場族群分類</div>
+            <div id="sectorMetaCount" class="text-[10px] text-[var(--text-muted)]">載入 256 組族群中…</div>
+          </div>
+          <button id="btnCloseSectorBoard" type="button" class="md:hidden px-2 py-1 rounded text-[11px] border border-[var(--border)] hover:bg-[var(--bg-hover)]">返回K線</button>
+        </div>
+        <div class="p-2 border-b border-[var(--border)] space-y-1.5 shrink-0">
+          <input id="sectorSearchInput" type="text" placeholder="搜尋族群或個股（如 矽光子 / 2330 / 奇鋐）" class="w-full bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-sky-400" />
+          <div id="sectorCategoryTabs" class="flex flex-wrap gap-1 text-[10px]"></div>
+        </div>
+        <div id="sectorGroupList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-[11px]"></div>
+      </div>
+
+      <!-- Right Group Quotes Table -->
+      <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-[var(--bg-app)]">
+        <div class="px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-panel)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span id="sectorActiveTitle" class="font-bold text-sm text-[var(--text-main)]">熱門核心題材 · 矽光子/CPO</span>
+            <span id="sectorActiveBadge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">16 檔</span>
+            <span id="sectorStatsBar" class="text-[11px] text-[var(--text-muted)] tabular"></span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] shrink-0">
+            <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)]">
+              <input id="chkSectorAutoRefresh" type="checkbox" checked class="accent-sky-400 rounded" />
+              <span>每5秒更新</span>
+            </label>
+            <button id="btnRefreshSector" type="button" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 font-semibold transition">立即更新</button>
+            <button id="btnCloseSectorBoardRight" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-main)] font-semibold">← 返回K線圖</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-auto">
+          <table class="w-full text-left border-collapse text-[11.5px] tabular">
+            <thead class="sticky top-0 z-10 bg-[var(--bg-panel)] border-b border-[var(--border)] text-[var(--text-muted)] select-none">
+              <tr>
+                <th class="px-3 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="code">代號</th>
+                <th class="px-3 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="name">名稱</th>
+                <th class="px-2 py-2 cursor-pointer hover:text-[var(--text-main)]" data-sort="exchange">市場</th>
+                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="price">現價</th>
+                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="chg">漲跌</th>
+                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="chgPct">漲跌幅%</th>
+                <th class="px-3 py-2 text-right hidden sm:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="open">開盤</th>
+                <th class="px-3 py-2 text-right hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="high">最高</th>
+                <th class="px-3 py-2 text-right hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="low">最低</th>
+                <th class="px-3 py-2 text-right cursor-pointer hover:text-[var(--text-main)]" data-sort="volume">成交量(張)</th>
+                <th class="px-3 py-2 text-right hidden lg:table-cell">委買 / 委賣</th>
+              </tr>
+            </thead>
+            <tbody id="sectorQuotesTbody" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- 4. REPLAY MODE BAR (Hidden unless active) -->
@@ -998,6 +1058,21 @@
         sharedDrawings: { TXF: [] },
         // Pane-local drawings per contract & paneId
         paneDrawings: {},
+        // Sector / Group Quote Board state
+        sectorBoard: {
+          open: false,
+          data: null,
+          loading: false,
+          activeCat: '熱門核心題材',
+          activeGroupId: '',
+          search: '',
+          sortKey: 'chgPct',
+          sortDir: 'desc',
+          quotes: {},
+          lastFetchStr: '',
+          autoRefresh: true,
+          timer: null
+        },
         // 4 Pane configs
         panes: [
           createPane(0, '60m'),
@@ -1142,11 +1217,15 @@
           const preset = STOCK_DIRECTORY[code] || {};
           const saved = state.customStocks.find(s => s.code === code) || {};
           const liveMeta = state.stockMeta[code] || {};
-          const base = liveMeta.basePrice || preset.basePrice || saved.basePrice || 100;
+          const dirRow = state.sectorBoard.data?.stocks?.[code];
+          const dirName = dirRow ? dirRow[1] : '';
+          const dirEx = dirRow ? (dirRow[2] === 1 ? '上櫃' : '上市') : '';
+          const dirClose = dirRow && dirRow[3] ? Number(dirRow[3]) : 0;
+          const base = liveMeta.basePrice || preset.basePrice || saved.basePrice || dirClose || 100;
           return {
             code,
-            name: liveMeta.name || preset.name || saved.name || `台股 ${code}`,
-            exchange: liveMeta.exchange || preset.exchange || saved.exchange || '上市',
+            name: liveMeta.name || preset.name || saved.name || dirName || `台股 ${code}`,
+            exchange: liveMeta.exchange || preset.exchange || saved.exchange || dirEx || '上市',
             isStock: true,
             basePrice: base,
             refPrice: liveMeta.refPrice || base
@@ -1154,6 +1233,25 @@
         }
         const c = CONTRACTS[contractKey] || CONTRACTS.TXF;
         return { ...c, isStock: false };
+      }
+
+      function resolveStockQuery(rawInput) {
+        const q = String(rawInput || '').trim();
+        if (!q) return '';
+        const cleanedCode = q.toUpperCase().replace(/\.(TW|TWO)$/i, '').replace(/[^A-Z0-9]/g, '');
+        const dir = state.sectorBoard.data?.stocks;
+        if (dir && dir[cleanedCode]) return cleanedCode;
+        if (/^[A-Z0-9]{2,8}$/.test(cleanedCode) && /^[0-9]/.test(cleanedCode)) return cleanedCode;
+        // Try matching Chinese company name in market_groups.json or STOCK_PRESETS
+        if (dir) {
+          const exact = Object.values(dir).find(r => r[1] === q);
+          if (exact) return exact[0];
+          const partial = Object.values(dir).find(r => r[1].includes(q));
+          if (partial) return partial[0];
+        }
+        const presetMatch = STOCK_PRESETS.find(s => s.name === q || s.name.includes(q));
+        if (presetMatch) return presetMatch.code;
+        return cleanedCode;
       }
 
       function computeSmaSeries(bars, period) {
@@ -2036,6 +2134,7 @@
       function switchMarketMode(mode) {
         if (state.market === mode) return;
         if (state.replay.active) exitReplayMode();
+        if (mode !== 'stock' && state.sectorBoard.open) closeSectorBoard();
         snapshotCurrentLive();
         hideLinePopover();
         state.selectedDrawing = null;
@@ -2060,6 +2159,7 @@
 
         if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
           if (mode === 'stock') {
+            loadMarketGroupsData();
             loadRealStockData(state.contract);
           } else {
             loadRealIntraday(state.contract);
@@ -2069,13 +2169,17 @@
         }
       }
 
-      function switchStockSymbol(rawCode) {
-        const clean = String(rawCode || '').trim().toUpperCase().replace(/\.(TW|TWO)$/i, '').replace(/[^A-Z0-9]/g, '');
+      async function switchStockSymbol(rawCode) {
+        if (/[^\x00-\x7F]/.test(String(rawCode || '')) && !state.sectorBoard.data) {
+          await loadMarketGroupsData();
+        }
+        const clean = resolveStockQuery(rawCode);
         if (!clean || clean.length < 2) {
-          showToast('請輸入有效的台股代號（例如 2330、0050、8069）');
+          showToast('請輸入有效的台股代號或名稱（例如 2330、台積電、8069）');
           return;
         }
         if (state.replay.active) exitReplayMode();
+        if (state.sectorBoard.open) closeSectorBoard();
         snapshotCurrentLive();
         hideLinePopover();
         state.selectedDrawing = null;
@@ -2099,10 +2203,304 @@
         updateDataWindowFromActivePane();
 
         if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
+          loadMarketGroupsData();
           loadRealStockData(state.contract);
         } else {
           const cfg = getContractMeta(state.contract);
           showToast(`已切換台股：${cfg.code} ${cfg.name}`);
+        }
+      }
+
+      // ============================================================
+      // 5B. SECTOR / GROUP QUOTE BOARD ENGINE
+      // ============================================================
+      async function loadMarketGroupsData() {
+        if (state.sectorBoard.data) return state.sectorBoard.data;
+        if (state.sectorBoard.loading) return null;
+        state.sectorBoard.loading = true;
+        try {
+          const res = await fetch('/data/market_groups.json', { cache: 'default' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          state.sectorBoard.data = json;
+          if (!state.sectorBoard.activeGroupId && json.categories && json.categories['熱門核心題材']?.length) {
+            state.sectorBoard.activeCat = '熱門核心題材';
+            state.sectorBoard.activeGroupId = json.categories['熱門核心題材'][0].id;
+          }
+          const metaEl = document.getElementById('sectorMetaCount');
+          if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · 涵蓋 ${fmtNum(json.total_stocks)} 檔台股`;
+          if (state.sectorBoard.open) {
+            renderSectorCategoryTabs();
+            renderSectorGroupList();
+            refreshActiveSectorQuotes();
+          }
+          return json;
+        } catch (err) {
+          const metaEl = document.getElementById('sectorMetaCount');
+          if (metaEl) metaEl.textContent = '族群清單載入失敗';
+          return null;
+        } finally {
+          state.sectorBoard.loading = false;
+        }
+      }
+
+      function getAllGroupsFlat() {
+        const data = state.sectorBoard.data;
+        if (!data || !data.categories) return [];
+        const list = [];
+        Object.entries(data.categories).forEach(([catName, groups]) => {
+          groups.forEach(g => list.push({ catName, ...g }));
+        });
+        return list;
+      }
+
+      function getActiveSectorGroup() {
+        const all = getAllGroupsFlat();
+        return all.find(g => g.id === state.sectorBoard.activeGroupId) || all[0] || null;
+      }
+
+      function renderSectorCategoryTabs() {
+        const el = document.getElementById('sectorCategoryTabs');
+        const data = state.sectorBoard.data;
+        if (!el || !data) return;
+        const cats = [...Object.keys(data.categories), '全部'];
+        const shortLabels = {
+          '熱門核心題材': '熱門題材',
+          '電子細分產業': '電子產業',
+          '概念族群': '概念股',
+          '集團股': '集團股',
+          'ETF分類': 'ETF',
+          '官方產業': '官方產業',
+          '全部': '全部'
+        };
+        el.innerHTML = '';
+        cats.forEach(cat => {
+          const btn = document.createElement('button');
+          const active = state.sectorBoard.activeCat === cat;
+          btn.type = 'button';
+          btn.className = active
+            ? 'px-2 py-0.5 rounded bg-sky-400 text-slate-950 font-bold'
+            : 'px-2 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-hover)]';
+          btn.textContent = shortLabels[cat] || cat;
+          btn.addEventListener('click', () => {
+            state.sectorBoard.activeCat = cat;
+            renderSectorCategoryTabs();
+            renderSectorGroupList();
+          });
+          el.appendChild(btn);
+        });
+      }
+
+      function renderSectorGroupList() {
+        const el = document.getElementById('sectorGroupList');
+        const data = state.sectorBoard.data;
+        if (!el || !data) return;
+        const q = state.sectorBoard.search.trim().toUpperCase();
+        let groups = [];
+        if (state.sectorBoard.activeCat === '全部' || q) {
+          groups = getAllGroupsFlat();
+        } else {
+          groups = (data.categories[state.sectorBoard.activeCat] || []).map(g => ({ catName: state.sectorBoard.activeCat, ...g }));
+        }
+
+        if (q) {
+          groups = groups.filter(g => {
+            if (g.name.toUpperCase().includes(q) || g.catName.toUpperCase().includes(q)) return true;
+            return g.codes.some(code => {
+              const s = data.stocks[code];
+              return code.includes(q) || (s && s[1].toUpperCase().includes(q));
+            });
+          });
+        }
+
+        el.innerHTML = '';
+        if (!groups.length) {
+          el.innerHTML = '<div class="text-center text-[var(--text-dim)] py-6">找不到符合條件的族群或個股</div>';
+          return;
+        }
+
+        groups.slice(0, 150).forEach(g => {
+          const active = g.id === state.sectorBoard.activeGroupId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = active
+            ? 'w-full flex items-center justify-between px-2.5 py-1.5 rounded bg-sky-500/20 border border-sky-400/60 text-sky-200 font-semibold text-left'
+            : 'w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-main)] text-left';
+          btn.innerHTML = `
+            <span class="truncate pr-2">${g.name}${(state.sectorBoard.activeCat === '全部' || q) ? ` <span class="text-[9.5px] text-[var(--text-dim)]">${g.catName}</span>` : ''}</span>
+            <span class="px-1.5 py-0.2 rounded text-[10px] tabular ${active ? 'bg-sky-400/25 text-sky-200' : 'bg-black/25 text-[var(--text-muted)]'}">${g.codes.length}</span>
+          `;
+          btn.addEventListener('click', () => {
+            state.sectorBoard.activeGroupId = g.id;
+            renderSectorGroupList();
+            refreshActiveSectorQuotes();
+          });
+          el.appendChild(btn);
+        });
+      }
+
+      async function refreshActiveSectorQuotes() {
+        const grp = getActiveSectorGroup();
+        const data = state.sectorBoard.data;
+        if (!grp || !data) return;
+
+        document.getElementById('sectorActiveTitle').textContent = `${grp.catName} · ${grp.name}`;
+        document.getElementById('sectorActiveBadge').textContent = `${grp.codes.length} 檔`;
+        renderSectorQuotesTable();
+
+        if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+        const channels = grp.codes.slice(0, 120).map(code => {
+          const s = data.stocks[code];
+          const prefix = (s && s[2] === 1) ? 'otc' : 'tse';
+          return `${prefix}_${code}.tw`;
+        });
+        if (!channels.length) return;
+
+        const targetGroupId = grp.id;
+        try {
+          const res = await fetch(`/api/stock-batch?ex_ch=${encodeURIComponent(channels.join('|'))}`, { cache: 'no-store' });
+          if (!res.ok) return;
+          const payload = await res.json();
+          if (payload && payload.quotes) {
+            Object.assign(state.sectorBoard.quotes, payload.quotes);
+            state.sectorBoard.lastFetchStr = new Date().toTimeString().slice(0, 8);
+            if (state.sectorBoard.open && state.sectorBoard.activeGroupId === targetGroupId) {
+              renderSectorQuotesTable();
+            }
+          }
+        } catch (err) {}
+      }
+
+      function renderSectorQuotesTable() {
+        const tbody = document.getElementById('sectorQuotesTbody');
+        const statsEl = document.getElementById('sectorStatsBar');
+        const grp = getActiveSectorGroup();
+        const data = state.sectorBoard.data;
+        if (!tbody || !grp || !data) return;
+
+        const qFilter = state.sectorBoard.search.trim().toUpperCase();
+        const rows = grp.codes.map(code => {
+          const base = data.stocks[code] || [code, code, 0, null, ''];
+          const live = state.sectorBoard.quotes[code];
+          const price = live ? live.price : (base[3] !== null ? Number(base[3]) : null);
+          const chg = live ? live.chg : null;
+          const chgPct = live ? live.chgPct : null;
+          return {
+            code,
+            name: live?.name || base[1] || code,
+            exchange: live?.exchange || (base[2] === 1 ? '上櫃' : '上市'),
+            price,
+            chg,
+            chgPct,
+            open: live?.open ?? null,
+            high: live?.high ?? null,
+            low: live?.low ?? null,
+            volume: live?.volume ?? null,
+            bid1: live?.bid1 ?? null,
+            ask1: live?.ask1 ?? null,
+            lastDate: base[4] || ''
+          };
+        });
+
+        let upCnt = 0, flatCnt = 0, downCnt = 0, pctSum = 0, pctCnt = 0;
+        rows.forEach(r => {
+          if (r.chg !== null) {
+            if (r.chg > 0) upCnt++;
+            else if (r.chg < 0) downCnt++;
+            else flatCnt++;
+          }
+          if (r.chgPct !== null) {
+            pctSum += r.chgPct;
+            pctCnt++;
+          }
+        });
+
+        if (statsEl) {
+          if (pctCnt > 0) {
+            const avg = pctSum / pctCnt;
+            const avgCls = avg > 0 ? 'text-red-400' : (avg < 0 ? 'text-emerald-400' : '');
+            statsEl.innerHTML = `<span class="text-red-400 font-semibold">漲 ${upCnt}</span> · 平 ${flatCnt} · <span class="text-emerald-400 font-semibold">跌 ${downCnt}</span> · 均幅 <span class="font-semibold ${avgCls}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>${state.sectorBoard.lastFetchStr ? ` · ${state.sectorBoard.lastFetchStr}` : ''}`;
+          } else {
+            statsEl.textContent = '顯示最新收盤參考價（於正式網站可即時同步盤中五檔漲跌）';
+          }
+        }
+
+        const sk = state.sectorBoard.sortKey;
+        const dir = state.sectorBoard.sortDir === 'asc' ? 1 : -1;
+        rows.sort((a, b) => {
+          const va = a[sk];
+          const vb = b[sk];
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          if (typeof va === 'string') return va.localeCompare(vb, 'zh-Hant') * dir;
+          return (va - vb) * dir;
+        });
+
+        const fmtStk = (v) => (v === null || v === undefined) ? '—' : fmtPrice(v, 'STK:' + '0000');
+        let html = '';
+        rows.forEach(r => {
+          const isMatch = qFilter && (r.code.includes(qFilter) || r.name.toUpperCase().includes(qFilter));
+          const cCls = r.chg > 0 ? 'text-red-400' : (r.chg < 0 ? 'text-emerald-400' : 'text-[var(--text-main)]');
+          const pTxt = r.price !== null ? fmtPrice(r.price, 'STK:' + r.code) : '—';
+          const cTxt = r.chg !== null ? `${r.chg > 0 ? '+' : ''}${fmtPrice(r.chg, 'STK:' + r.code)}` : '—';
+          const pctTxt = r.chgPct !== null ? `${r.chgPct > 0 ? '+' : ''}${r.chgPct.toFixed(2)}%` : '—';
+          html += `
+            <tr data-code="${r.code}" class="cursor-pointer hover:bg-sky-500/10 transition ${isMatch ? 'bg-amber-400/10' : ''}">
+              <td class="px-3 py-2 font-mono font-semibold text-sky-300">${r.code}</td>
+              <td class="px-3 py-2 font-medium text-[var(--text-main)]">${r.name}</td>
+              <td class="px-2 py-2 text-[10.5px] text-[var(--text-muted)]">${r.exchange}</td>
+              <td class="px-3 py-2 text-right font-bold ${cCls}">${pTxt}</td>
+              <td class="px-3 py-2 text-right font-semibold ${cCls}">${cTxt}</td>
+              <td class="px-3 py-2 text-right font-semibold ${cCls}">${pctTxt}</td>
+              <td class="px-3 py-2 text-right hidden sm:table-cell text-[var(--text-muted)]">${r.open !== null ? fmtPrice(r.open, 'STK:' + r.code) : '—'}</td>
+              <td class="px-3 py-2 text-right hidden md:table-cell text-red-400/90">${r.high !== null ? fmtPrice(r.high, 'STK:' + r.code) : '—'}</td>
+              <td class="px-3 py-2 text-right hidden md:table-cell text-emerald-400/90">${r.low !== null ? fmtPrice(r.low, 'STK:' + r.code) : '—'}</td>
+              <td class="px-3 py-2 text-right text-[var(--text-main)]">${r.volume !== null ? fmtNum(r.volume) : '—'}</td>
+              <td class="px-3 py-2 text-right hidden lg:table-cell text-[10.5px]">
+                <span class="text-red-400">${r.bid1 !== null ? fmtPrice(r.bid1, 'STK:' + r.code) : '—'}</span>
+                <span class="text-[var(--text-dim)] mx-0.5">/</span>
+                <span class="text-emerald-400">${r.ask1 !== null ? fmtPrice(r.ask1, 'STK:' + r.code) : '—'}</span>
+              </td>
+            </tr>`;
+        });
+        tbody.innerHTML = html;
+        tbody.querySelectorAll('tr[data-code]').forEach(tr => {
+          tr.addEventListener('click', () => switchStockSymbol(tr.dataset.code));
+        });
+      }
+
+      async function openSectorBoard() {
+        if (state.market !== 'stock') switchMarketMode('stock');
+        const panel = document.getElementById('sectorBoardPanel');
+        const btn = document.getElementById('btnSectorBoard');
+        state.sectorBoard.open = true;
+        panel.classList.remove('hidden');
+        panel.classList.add('flex');
+        if (btn) btn.classList.add('ring-2', 'ring-indigo-300');
+
+        await loadMarketGroupsData();
+        renderSectorCategoryTabs();
+        renderSectorGroupList();
+        refreshActiveSectorQuotes();
+
+        if (state.sectorBoard.timer) clearInterval(state.sectorBoard.timer);
+        state.sectorBoard.timer = setInterval(() => {
+          if (state.sectorBoard.open && state.sectorBoard.autoRefresh) {
+            refreshActiveSectorQuotes();
+          }
+        }, 5000);
+      }
+
+      function closeSectorBoard() {
+        const panel = document.getElementById('sectorBoardPanel');
+        const btn = document.getElementById('btnSectorBoard');
+        state.sectorBoard.open = false;
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+        if (btn) btn.classList.remove('ring-2', 'ring-indigo-300');
+        if (state.sectorBoard.timer) {
+          clearInterval(state.sectorBoard.timer);
+          state.sectorBoard.timer = null;
         }
       }
 
@@ -3299,6 +3697,33 @@
             switchStockSymbol(e.target.value);
           }
         });
+        document.getElementById('btnSectorBoard').addEventListener('click', () => {
+          if (state.sectorBoard.open) closeSectorBoard();
+          else openSectorBoard();
+        });
+        document.getElementById('btnCloseSectorBoard').addEventListener('click', closeSectorBoard);
+        document.getElementById('btnCloseSectorBoardRight').addEventListener('click', closeSectorBoard);
+        document.getElementById('btnRefreshSector').addEventListener('click', refreshActiveSectorQuotes);
+        document.getElementById('chkSectorAutoRefresh').addEventListener('change', (e) => {
+          state.sectorBoard.autoRefresh = e.target.checked;
+        });
+        document.getElementById('sectorSearchInput').addEventListener('input', (e) => {
+          state.sectorBoard.search = e.target.value;
+          renderSectorGroupList();
+          renderSectorQuotesTable();
+        });
+        document.querySelectorAll('#sectorBoardPanel th[data-sort]').forEach(th => {
+          th.addEventListener('click', () => {
+            const k = th.dataset.sort;
+            if (state.sectorBoard.sortKey === k) {
+              state.sectorBoard.sortDir = state.sectorBoard.sortDir === 'desc' ? 'asc' : 'desc';
+            } else {
+              state.sectorBoard.sortKey = k;
+              state.sectorBoard.sortDir = (k === 'code' || k === 'name' || k === 'exchange') ? 'asc' : 'desc';
+            }
+            renderSectorQuotesTable();
+          });
+        });
 
         document.getElementById('contractSelect').addEventListener('change', (e) => {
           state.futuresContract = e.target.value;
@@ -3602,6 +4027,7 @@
         window.addEventListener('keydown', (e) => {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
           if (e.key === 'Escape') {
+            if (state.sectorBoard.open) { closeSectorBoard(); return; }
             setActiveTool('select');
             hideLinePopover();
             state.panes.forEach(p => { p.stickyCrosshair = false; p.hoverIndex = null; p.hoverY = null; });
