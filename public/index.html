@@ -238,6 +238,10 @@
       background: var(--text-dim);
     }
     .section-resizer:hover, .section-resizer.dragging { background: rgba(250,204,21,.35); }
+    #sectorBoardPanel.sector-expanded th.hidden,
+    #sectorBoardPanel.sector-expanded td.hidden {
+      display: table-cell;
+    }
     .resizer-v {
       touch-action: none;
       user-select: none;
@@ -565,7 +569,7 @@
     <!-- 3D. Sector / Group Quote Board Overlay (Active when user clicks 族群報價) -->
     <section id="sectorBoardPanel" class="hidden absolute inset-0 z-30 bg-[var(--bg-app)] flex-col md:flex-row min-h-0 min-w-0 overflow-hidden">
       <!-- Left Group Explorer -->
-      <div class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--bg-panel)] flex flex-col max-h-[42vh] md:max-h-none">
+      <div id="sectorLeftSidebar" class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-[var(--border)] bg-[var(--bg-panel)] flex flex-col max-h-[42vh] md:max-h-none">
         <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
           <div>
             <div class="font-bold text-xs text-[var(--text-main)]">全市場族群分類</div>
@@ -590,12 +594,13 @@
           </div>
           <div class="flex items-center gap-2 text-[11px] shrink-0">
             <button id="btnPinGroupToWatch" type="button" class="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition" title="將目前族群（或所選細分類）加入「⭐ 自選」一起觀察">＋加入自選族群</button>
-            <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)]">
+            <button id="btnSectorExpand" type="button" class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/50 hover:bg-emerald-500/25 font-semibold transition whitespace-nowrap" title="將報價看板放大至整個瀏覽器畫面（隱藏左側欄以顯示完整欄位；按 Esc 可還原）">⛶ 全頁放大</button>
+            <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)] whitespace-nowrap" title="永豐即時推播上限為 40 檔；勾選可在背景每 1.5 秒補齊第 41 檔以後、尚未成交標的及無本機橋接時之完整快照">
               <input id="chkSectorAutoRefresh" type="checkbox" checked class="accent-sky-400 rounded" />
               <span>即時更新</span>
             </label>
-            <button id="btnRefreshSector" type="button" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 font-semibold transition">立即更新</button>
-            <button id="btnCloseSectorBoardRight" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-main)] font-semibold">← 返回K線圖</button>
+            <button id="btnRefreshSector" type="button" class="px-2.5 py-1 rounded bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 font-semibold transition whitespace-nowrap" title="立即強制向伺服器拉取目前清單所有標的之最新快照">立即更新</button>
+            <button id="btnCloseSectorBoardRight" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text-main)] font-semibold whitespace-nowrap">← 返回K線圖</button>
           </div>
         </div>
 
@@ -1165,6 +1170,7 @@
           quotes: {},
           lastFetchStr: '',
           autoRefresh: true,
+          expanded: false,
           timer: null
         },
         shioaji: {
@@ -3047,7 +3053,42 @@
 
         bar.innerHTML = '';
         if (grp && grp.isCustom) {
-          bar.classList.add('hidden');
+          if (!state.sectorBoard.expanded) {
+            bar.classList.add('hidden');
+            return;
+          }
+          const secs = resolveCustomSections(grp);
+          const totalC = getCustomBoardAllCodes(grp).length;
+          bar.classList.remove('hidden');
+          bar.innerHTML = '<span class="text-[10.5px] font-semibold text-amber-300 mr-1">已擺在一起：</span>';
+
+          const mkCustomPill = (label, cnt, subKey) => {
+            const active = (state.sectorBoard.activeSubgroup || '') === subKey;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = active
+              ? 'px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold shadow-sm transition'
+              : 'px-2.5 py-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-amber-400/60 transition';
+            b.textContent = `${label} (${cnt})`;
+            b.addEventListener('click', () => {
+              state.sectorBoard.activeSubgroup = subKey;
+              renderSectorSubgroupBar();
+              renderSectorGroupList();
+              renderSectorQuotesTable();
+              if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+            });
+            bar.appendChild(b);
+          };
+
+          mkCustomPill('全部併看', totalC, '');
+          secs.forEach(sec => mkCustomPill(sec.name, sec.codes.length, sec.key));
+
+          const addMoreBtn = document.createElement('button');
+          addMoreBtn.type = 'button';
+          addMoreBtn.className = 'ml-auto px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/45 hover:bg-amber-500/25 font-semibold transition';
+          addMoreBtn.textContent = '＋ 選擇加入族群';
+          addMoreBtn.addEventListener('click', () => openWatchGroupPickerModal());
+          bar.appendChild(addMoreBtn);
           return;
         }
 
@@ -3394,7 +3435,46 @@
         }, sectorMs);
       }
 
+      function setSectorBoardExpanded(expanded) {
+        const next = !!expanded;
+        state.sectorBoard.expanded = next;
+        const panel = document.getElementById('sectorBoardPanel');
+        const sidebar = document.getElementById('sectorLeftSidebar');
+        const btn = document.getElementById('btnSectorExpand');
+        if (panel) {
+          if (next) {
+            panel.classList.remove('absolute', 'z-30');
+            panel.classList.add('fixed', 'z-50', 'sector-expanded');
+          } else {
+            panel.classList.remove('fixed', 'z-50', 'sector-expanded');
+            panel.classList.add('absolute', 'z-30');
+          }
+        }
+        if (sidebar) {
+          if (next) {
+            sidebar.classList.add('hidden');
+            sidebar.classList.remove('flex');
+          } else {
+            sidebar.classList.remove('hidden');
+            sidebar.classList.add('flex');
+          }
+        }
+        if (btn) {
+          if (next) {
+            btn.textContent = '✕ 縮小還原';
+            btn.className = 'px-2.5 py-1 rounded bg-emerald-400 text-slate-950 border border-emerald-300 hover:bg-emerald-300 font-bold transition whitespace-nowrap';
+          } else {
+            btn.textContent = '⛶ 全頁放大';
+            btn.className = 'px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/50 hover:bg-emerald-500/25 font-semibold transition whitespace-nowrap';
+          }
+        }
+        if (state.sectorBoard.open) {
+          renderSectorSubgroupBar();
+        }
+      }
+
       function closeSectorBoard() {
+        setSectorBoardExpanded(false);
         const panel = document.getElementById('sectorBoardPanel');
         const btn = document.getElementById('btnSectorBoard');
         state.sectorBoard.open = false;
@@ -4921,6 +5001,9 @@
         document.getElementById('btnClosePickWatchDone').addEventListener('click', () => {
           document.getElementById('modalPickWatchGroups').classList.add('hidden');
         });
+        document.getElementById('btnSectorExpand').addEventListener('click', () => {
+          setSectorBoardExpanded(!state.sectorBoard.expanded);
+        });
         document.getElementById('chkSectorAutoRefresh').addEventListener('change', (e) => {
           state.sectorBoard.autoRefresh = e.target.checked;
         });
@@ -5366,6 +5449,7 @@
         window.addEventListener('keydown', (e) => {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
           if (e.key === 'Escape') {
+            if (state.sectorBoard.open && state.sectorBoard.expanded) { setSectorBoardExpanded(false); return; }
             if (state.sectorBoard.open) { closeSectorBoard(); return; }
             setActiveTool('select');
             hideLinePopover();
