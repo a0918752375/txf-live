@@ -355,8 +355,8 @@
       <!-- Stock Selector (Taiwan Stocks) -->
       <div id="stockSelectorWrap" class="hidden items-center gap-1 shrink-0">
         <select id="stockPresetSelect" class="max-w-[116px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
-        <input id="stockCodeInput" type="text" maxlength="16" placeholder="代號或股名" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] uppercase focus:outline-none focus:border-sky-400" />
-        <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0">查詢</button>
+        <input id="stockCodeInput" type="text" maxlength="24" placeholder="搜尋股號/股名/族群" autocomplete="off" class="w-32 sm:w-44 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] uppercase focus:outline-none focus:border-sky-400" />
+        <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0" title="搜尋個股業務定位與所屬族群，或直接切換 K 線圖">查詢</button>
         <button id="btnSectorBoard" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/60 hover:bg-indigo-500/40 transition shrink-0" title="開啟 256 個市場族群即時報價看板（點進個股看盤後按空白鍵可快速返回族群）">族群報價</button>
       </div>
 
@@ -582,7 +582,6 @@
           <button id="btnCloseSectorBoard" type="button" class="md:hidden px-2 py-1 rounded text-[11px] border border-[var(--border)] hover:bg-[var(--bg-hover)]">返回K線</button>
         </div>
         <div class="p-2 border-b border-[var(--border)] space-y-1.5 shrink-0">
-          <input id="sectorSearchInput" type="text" placeholder="搜尋族群或個股（如 矽光子 / 2330 / 奇鋐）" class="w-full bg-[var(--bg-input)] text-[var(--text-main)] border border-[var(--border)] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-sky-400" />
           <div id="sectorCategoryTabs" class="flex flex-wrap gap-1 text-[10px]"></div>
         </div>
         <div id="sectorGroupList" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 text-[11px]"></div>
@@ -610,26 +609,32 @@
 
         <div id="sectorSubgroupBar" class="hidden px-3 py-1.5 border-b border-[var(--border)] bg-[var(--bg-panel)]/70 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0"></div>
 
-        <div class="flex-1 overflow-auto">
-          <table class="w-full text-left border-collapse text-[11.5px] tabular">
-            <thead class="sticky top-0 z-10 bg-[var(--bg-panel)] border-b border-[var(--border)] text-[var(--text-muted)] select-none">
-              <tr>
-                <th class="pl-2.5 pr-1 py-2 w-7 text-center whitespace-nowrap" title="加入／移出目前自選族群">★</th>
-                <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="code">代號</th>
-                <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="name">名稱 / 細分類</th>
-                <th class="px-2.5 py-2 text-center whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="candlePct" title="當日K棒形狀（盤中隨報價即時變化；點擊依實體漲跌幅排序）">當日K棒</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="price">現價</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="chg">漲跌</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer text-[var(--text-main)] font-bold hover:text-amber-300" data-sort="chgPct">漲跌幅%</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap hidden sm:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="open">開盤</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="high">最高</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="low">最低</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="volume">成交量(張)</th>
-                <th class="px-3 py-2 text-right whitespace-nowrap hidden lg:table-cell">委買 / 委賣</th>
-              </tr>
-            </thead>
-            <tbody id="sectorQuotesTbody" class="divide-y divide-[var(--border)]"></tbody>
-          </table>
+        <div class="relative flex-1 min-h-0 flex flex-col">
+          <div class="flex-1 overflow-auto pb-14">
+            <table class="w-full text-left border-collapse text-[11.5px] tabular">
+              <thead class="sticky top-0 z-10 bg-[var(--bg-panel)] border-b border-[var(--border)] text-[var(--text-muted)] select-none">
+                <tr>
+                  <th class="pl-2.5 pr-1 py-2 w-7 text-center whitespace-nowrap" title="加入／移出目前自選族群">★</th>
+                  <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="code">代號</th>
+                  <th class="px-2.5 py-2 whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="name">名稱 / 細分類</th>
+                  <th class="px-2.5 py-2 text-center whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="candlePct" title="當日K棒形狀（盤中隨報價即時變化；點擊依實體漲跌幅排序）">當日K棒</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="price">現價</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="chg">漲跌</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer text-[var(--text-main)] font-bold hover:text-amber-300" data-sort="chgPct">漲跌幅%</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap hidden sm:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="open">開盤</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="high">最高</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap hidden md:table-cell cursor-pointer hover:text-[var(--text-main)]" data-sort="low">最低</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap cursor-pointer hover:text-[var(--text-main)]" data-sort="volume">成交量(張)</th>
+                  <th class="px-3 py-2 text-right whitespace-nowrap hidden lg:table-cell">委買 / 委賣</th>
+                </tr>
+              </thead>
+              <tbody id="sectorQuotesTbody" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+          <div id="sectorQuickNavBar" class="absolute bottom-3 right-4 z-20 flex items-center gap-1.5 p-1 rounded-lg bg-[#0f1623]/92 backdrop-blur border border-[#334155] shadow-xl select-none">
+            <button id="btnSectorPrevGroup" type="button" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#172030] hover:bg-[#233046] text-slate-200 border border-[#2b3850] transition" title="切換上一個族群 (←)">← 上一族群</button>
+            <button id="btnSectorNextGroup" type="button" class="px-2.5 py-1 rounded text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-400/50 transition" title="切換下一個族群 (→)">下一族群 →</button>
+          </div>
         </div>
       </div>
     </section>
@@ -863,6 +868,18 @@
         <button class="modal-close px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-bold">關閉</button>
       </div>
     </div>
+  </div>
+
+  <!-- UNIFIED SEARCH DROPDOWN (Stock Business Profile + Sectors + Quick Watchlist) -->
+  <div id="unifiedSearchDropdown" class="hidden fixed z-[75] w-[min(94vw,580px)] max-h-[76vh] flex flex-col rounded-xl bg-[#111827]/98 backdrop-blur border border-[#334155] shadow-2xl overflow-hidden text-xs">
+    <div class="px-3 py-2 border-b border-[var(--border)] bg-[#0f1623] flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="font-bold text-sky-300 text-[12px]">智慧個股與族群查詢</span>
+        <span id="unifiedSearchMeta" class="text-[10.5px] text-[var(--text-muted)] truncate"></span>
+      </div>
+      <button id="btnCloseUnifiedSearch" type="button" class="px-1.5 py-0.5 rounded text-[11px] text-[var(--text-muted)] hover:text-white hover:bg-slate-700/60">✕ 關閉</button>
+    </div>
+    <div id="unifiedSearchBody" class="flex-1 overflow-y-auto p-2.5 space-y-2.5"></div>
   </div>
 
   <!-- TOAST CONTAINER -->
@@ -2724,36 +2741,309 @@
         return `<svg width="22" height="28" viewBox="0 0 22 28" class="inline-block align-middle" aria-label="${tip}"><title>${tip}</title><line x1="11" y1="${yOf(hi).toFixed(1)}" x2="11" y2="${yOf(lo).toFixed(1)}" stroke="${color}" stroke-width="1.6" stroke-linecap="round" /><rect x="6.5" y="${yTop.toFixed(1)}" width="9" height="${bodyH.toFixed(1)}" rx="1.2" fill="${color}" /></svg>`;
       }
 
+      function buildStockProfileIndex(json) {
+        if (!json || !json.categories) return {};
+        const idx = {};
+        const ensure = (code) => {
+          if (!idx[code]) idx[code] = { roles: [], industry: '', memberships: [] };
+          return idx[code];
+        };
+        const catOrder = ['熱門核心題材', '電子細分產業', '官方產業', '概念族群', '集團股', 'ETF分類'];
+        catOrder.forEach(catName => {
+          const groups = json.categories[catName] || [];
+          groups.forEach(g => {
+            const subs = Array.isArray(g.subgroups) ? g.subgroups : [];
+            const taggedInGroup = {};
+            subs.forEach(sg => {
+              (sg.codes || []).forEach(c => {
+                if (!taggedInGroup[c]) taggedInGroup[c] = [];
+                taggedInGroup[c].push(sg.name);
+              });
+            });
+            (g.codes || []).forEach(code => {
+              const rec = ensure(code);
+              const sgList = taggedInGroup[code] || [];
+              if (catName === '官方產業' && !rec.industry) {
+                rec.industry = g.name;
+              }
+              if (sgList.length) {
+                sgList.forEach(sgName => {
+                  rec.memberships.push({ catName, id: g.id, name: g.name, sg: sgName, count: (subs.find(s => s.name === sgName)?.codes?.length) || g.codes.length });
+                  if ((catName === '熱門核心題材' || catName === '官方產業' || catName === '電子細分產業') && !sgName.startsWith('其他') && !rec.roles.includes(sgName)) {
+                    rec.roles.push(sgName);
+                  }
+                });
+              } else {
+                rec.memberships.push({ catName, id: g.id, name: g.name, sg: '', count: g.codes.length });
+                if (catName === '電子細分產業' && !g.name.startsWith('其他') && !rec.roles.includes(g.name)) {
+                  rec.roles.push(g.name);
+                }
+              }
+            });
+          });
+        });
+        Object.values(idx).forEach(rec => {
+          const roleTop = rec.roles.slice(0, 4);
+          if (roleTop.length) {
+            rec.summary = rec.industry ? `${rec.industry} ｜ ${roleTop.join('、')}` : roleTop.join('、');
+          } else {
+            const fallbackConcepts = rec.memberships.filter(m => m.catName === '概念族群').slice(0, 3).map(m => m.name);
+            rec.summary = rec.industry
+              ? (fallbackConcepts.length ? `${rec.industry}（相關概念：${fallbackConcepts.join('、')}）` : rec.industry)
+              : (fallbackConcepts.join('、') || '一般上市／上櫃標的');
+          }
+        });
+        state.sectorBoard.profileIndex = idx;
+        return idx;
+      }
+
       async function loadMarketGroupsData() {
         if (!state.sectorBoard.watchGroups.length) loadWatchGroupsFromStorage();
         if (state.sectorBoard.data) return state.sectorBoard.data;
-        if (state.sectorBoard.loading) return null;
+        if (state.sectorBoard.loadPromise) return state.sectorBoard.loadPromise;
         state.sectorBoard.loading = true;
-        try {
-          const res = await fetch('/data/market_groups.json?v=20261204_audited', { cache: 'default' });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const json = await res.json();
-          state.sectorBoard.data = json;
-          if (!state.sectorBoard.activeGroupId && json.categories && json.categories['熱門核心題材']?.length) {
-            state.sectorBoard.activeCat = '熱門核心題材';
-            state.sectorBoard.activeGroupId = json.categories['熱門核心題材'][0].id;
-            state.sectorBoard.activeSubgroup = '';
+        state.sectorBoard.loadPromise = (async () => {
+          try {
+            const res = await fetch('/data/market_groups.json?v=20261204_audited', { cache: 'default' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const json = await res.json();
+            state.sectorBoard.data = json;
+            buildStockProfileIndex(json);
+            if (!state.sectorBoard.activeGroupId && json.categories && json.categories['熱門核心題材']?.length) {
+              state.sectorBoard.activeCat = '熱門核心題材';
+              state.sectorBoard.activeGroupId = json.categories['熱門核心題材'][0].id;
+              state.sectorBoard.activeSubgroup = '';
+            }
+            const metaEl = document.getElementById('sectorMetaCount');
+            if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · ${json.subgrouped_groups || 0} 組含細分 · ${fmtNum(json.total_stocks)} 檔`;
+            if (state.sectorBoard.open) {
+              renderSectorCategoryTabs();
+              renderSectorGroupList();
+              refreshActiveSectorQuotes(true);
+            }
+            return json;
+          } catch (err) {
+            const metaEl = document.getElementById('sectorMetaCount');
+            if (metaEl) metaEl.textContent = '族群清單載入失敗';
+            return null;
+          } finally {
+            state.sectorBoard.loading = false;
+            state.sectorBoard.loadPromise = null;
           }
-          const metaEl = document.getElementById('sectorMetaCount');
-          if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · ${json.subgrouped_groups || 0} 組含細分 · ${fmtNum(json.total_stocks)} 檔`;
-          if (state.sectorBoard.open) {
-            renderSectorCategoryTabs();
-            renderSectorGroupList();
-            refreshActiveSectorQuotes();
-          }
-          return json;
-        } catch (err) {
-          const metaEl = document.getElementById('sectorMetaCount');
-          if (metaEl) metaEl.textContent = '族群清單載入失敗';
-          return null;
-        } finally {
-          state.sectorBoard.loading = false;
+        })();
+        return state.sectorBoard.loadPromise;
+      }
+
+      function escHtml(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function closeUnifiedSearch() {
+        const dd = document.getElementById('unifiedSearchDropdown');
+        if (dd) dd.classList.add('hidden');
+      }
+
+      async function openUnifiedSearch(forceLoad = false) {
+        const dd = document.getElementById('unifiedSearchDropdown');
+        const inputEl = document.getElementById('stockCodeInput');
+        if (!dd || !inputEl) return;
+        const rect = inputEl.getBoundingClientRect();
+        const maxW = Math.min(580, window.innerWidth - 16);
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - maxW - 8));
+        dd.style.left = `${left}px`;
+        dd.style.top = `${Math.round(rect.bottom + 6)}px`;
+        dd.style.width = `${maxW}px`;
+        dd.classList.remove('hidden');
+        if (!state.sectorBoard.data) {
+          const bodyEl = document.getElementById('unifiedSearchBody');
+          if (bodyEl) bodyEl.innerHTML = '<div class="p-4 text-center text-[var(--text-muted)]">載入全市場個股與族群資料庫中…</div>';
+          await loadMarketGroupsData();
         }
+        renderUnifiedSearchDropdown();
+      }
+
+      function renderUnifiedSearchDropdown() {
+        const dd = document.getElementById('unifiedSearchDropdown');
+        const bodyEl = document.getElementById('unifiedSearchBody');
+        const metaEl = document.getElementById('unifiedSearchMeta');
+        const inputEl = document.getElementById('stockCodeInput');
+        const data = state.sectorBoard.data;
+        if (!dd || !bodyEl || !inputEl) return;
+
+        const rawQ = inputEl.value.trim();
+        dd.dataset.lastQuery = rawQ;
+        const qUp = rawQ.toUpperCase();
+        if (!data) {
+          bodyEl.innerHTML = '<div class="p-4 text-center text-[var(--text-muted)]">尚未取得族群資料，請稍候重試。</div>';
+          return;
+        }
+        if (!state.sectorBoard.profileIndex) buildStockProfileIndex(data);
+        const targetWg = getTargetWatchGroup();
+        const starSet = new Set(targetWg ? targetWg.codes : []);
+        const isRefPinned = (gId, sg = '') => (targetWg?.groupRefs || []).some(r => r.id === gId && (r.subgroup || '') === (sg || ''));
+        const shortCat = {
+          '熱門核心題材': '熱門',
+          '官方產業': '產業',
+          '電子細分產業': '電子',
+          '概念族群': '概念',
+          '集團股': '集團',
+          'ETF分類': 'ETF'
+        };
+
+        const renderPinBtn = (gId, sg = '') => {
+          const pinned = isRefPinned(gId, sg);
+          return `<button type="button" data-search-pin-group="${escHtml(gId)}" data-search-pin-sg="${escHtml(sg)}" class="px-2 py-0.5 rounded text-[10.5px] font-semibold shrink-0 transition ${pinned ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 hover:bg-red-500/20 hover:text-red-300 hover:border-red-400/50' : 'bg-amber-500/15 text-amber-300 border border-amber-400/45 hover:bg-amber-500/30'}">${pinned ? '✓ 已在自選' : '＋ 加自選'}</button>`;
+        };
+
+        if (!qUp) {
+          const hotGroups = (data.categories['熱門核心題材'] || []).slice(0, 8);
+          if (metaEl) metaEl.textContent = `輸入股號／股名／族群（共 ${fmtNum(data.total_stocks)} 檔 · ${data.total_groups} 組）`;
+          let h = `
+            <div class="px-2.5 py-2 rounded-lg bg-[#0f1623] border border-[var(--border)] text-[11px] text-[var(--text-muted)]">
+              試試輸入 <span class="text-sky-300 font-semibold">2330</span>、<span class="text-sky-300 font-semibold">台光電</span>、<span class="text-sky-300 font-semibold">矽光子</span> 或 <span class="text-sky-300 font-semibold">CCL</span>：立刻查看個股在做什麼、屬於哪些族群，還能直接點「＋ 加自選」。
+            </div>
+            <div class="text-[10.5px] font-semibold text-amber-300 px-1 pt-1">熱門核心題材快速入口</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">`;
+          hotGroups.forEach(g => {
+            h += `
+              <div class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#172030]/80 border border-[var(--border)] hover:border-sky-400/40">
+                <button type="button" data-search-open-group="${escHtml(g.id)}" data-search-open-cat="熱門核心題材" data-search-open-sg="" class="min-w-0 flex-1 text-left truncate text-[11px] font-medium text-[var(--text-main)] hover:text-sky-300">${escHtml(g.name)} <span class="text-[10px] text-[var(--text-dim)]">(${g.codes.length})</span></button>
+                ${renderPinBtn(g.id, '')}
+              </div>`;
+          });
+          h += '</div>';
+          bodyEl.innerHTML = h;
+          return;
+        }
+
+        // 1. Match Stocks (code / name)
+        const stockMatches = [];
+        for (const s of Object.values(data.stocks || {})) {
+          const code = s[0];
+          const name = s[1] || '';
+          const nameUp = name.toUpperCase();
+          let score = 0;
+          if (code === qUp || nameUp === qUp) score = 100;
+          else if (code.startsWith(qUp)) score = 80;
+          else if (nameUp.startsWith(qUp)) score = 70;
+          else if (code.includes(qUp)) score = 50;
+          else if (nameUp.includes(qUp)) score = 40;
+          if (score > 0) stockMatches.push({ s, score });
+        }
+        stockMatches.sort((a, b) => b.score - a.score || a.s[0].localeCompare(b.s[0]));
+        const topStocks = stockMatches.slice(0, 5);
+
+        // 2. Match Sector Groups & Subgroups
+        const groupMatches = [];
+        Object.entries(data.categories || {}).forEach(([catName, groups]) => {
+          groups.forEach(g => {
+            const gUp = g.name.toUpperCase();
+            const subs = Array.isArray(g.subgroups) ? g.subgroups : [];
+            const matchedSgs = subs.filter(sg => sg.name.toUpperCase().includes(qUp));
+            let score = 0;
+            if (gUp === qUp) score = 100;
+            else if (gUp.startsWith(qUp)) score = 80;
+            else if (matchedSgs.some(sg => sg.name.toUpperCase() === qUp)) score = 78;
+            else if (gUp.includes(qUp)) score = 60;
+            else if (matchedSgs.length) score = 55;
+            if (score > 0) {
+              groupMatches.push({ catName, g, matchedSgs, score });
+            }
+          });
+        });
+        groupMatches.sort((a, b) => b.score - a.score || b.g.codes.length - a.g.codes.length);
+        const topGroups = groupMatches.slice(0, 12);
+
+        if (metaEl) metaEl.textContent = `符合個股 ${stockMatches.length} 檔 · 符合族群 ${groupMatches.length} 組`;
+        let html = '';
+
+        if (topStocks.length) {
+          html += `<div class="space-y-2">`;
+          topStocks.forEach(({ s }) => {
+            const [code, name, mktFlag, baseClose, , , , , prevClose] = s;
+            const live = state.sectorBoard.quotes[code];
+            const px = live ? Number(live.price) : (baseClose !== null && baseClose !== undefined ? Number(baseClose) : null);
+            let chgPct = live && live.chgPct !== null && live.chgPct !== undefined ? Number(live.chgPct) : null;
+            if (chgPct === null && px !== null && prevClose > 0) {
+              chgPct = Math.round(((px - prevClose) / prevClose) * 10000) / 100;
+            }
+            const pctCls = chgPct > 0 ? 'text-red-400' : (chgPct < 0 ? 'text-emerald-400' : 'text-[var(--text-muted)]');
+            const pxTxt = px !== null ? fmtPrice(px, 'STK:' + code) : '—';
+            const pctTxt = chgPct !== null ? `${chgPct > 0 ? '+' : ''}${chgPct.toFixed(2)}%` : '';
+            const exch = mktFlag === 1 ? '上櫃' : '上市';
+            const inStar = starSet.has(code);
+            const prof = state.sectorBoard.profileIndex?.[code] || { summary: '一般上市／上櫃標的', memberships: [] };
+            const isExpanded = state.sectorBoard.expandedSearchCodes?.has(code);
+            const showMem = isExpanded ? prof.memberships : prof.memberships.slice(0, 8);
+
+            html += `
+              <div class="rounded-xl bg-[#161f30] border border-sky-500/35 p-2.5 space-y-2 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-mono font-bold text-sky-300 text-sm">${escHtml(code)}</span>
+                    <span class="font-bold text-[var(--text-main)] text-sm">${escHtml(name)}</span>
+                    <span class="px-1.5 py-0.2 rounded text-[9.5px] bg-slate-700/60 text-slate-300">${exch}</span>
+                    ${px !== null ? `<span class="tabular font-semibold text-xs ${pctCls}">${pxTxt} ${pctTxt ? `(${pctTxt})` : ''}</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" data-search-star="${escHtml(code)}" class="px-2 py-1 rounded text-[10.5px] font-semibold border transition ${inStar ? 'bg-amber-400 text-slate-950 border-amber-300' : 'border-[var(--border)] bg-[#0f1623] text-amber-300 hover:bg-amber-500/15'}">${inStar ? '★ 已存個股' : '☆ 個別自選'}</button>
+                    <button type="button" data-search-chart="${escHtml(code)}" class="px-2.5 py-1 rounded text-[10.5px] font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">📈 看 K 線</button>
+                  </div>
+                </div>
+                <div class="px-2.5 py-1.5 rounded-lg bg-[#0f1623] border border-[var(--border)] text-[11px] leading-relaxed">
+                  <span class="text-amber-300 font-semibold">在做什麼：</span>
+                  <span class="text-[var(--text-main)]">${escHtml(prof.summary)}</span>
+                </div>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[10.5px] text-[var(--text-muted)]">
+                    <span>屬於哪些族群（共 <strong class="text-[var(--text-main)]">${prof.memberships.length}</strong> 個 · 點名稱前往看板，點右側直接加自選）</span>
+                    ${prof.memberships.length > 8 ? `<button type="button" data-search-expand="${escHtml(code)}" class="text-sky-300 hover:text-sky-200 font-semibold">${isExpanded ? '收合 ▲' : `展開全部 ${prof.memberships.length} 個 ▾`}</button>` : ''}
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    ${showMem.map(m => `
+                      <div class="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#0f1623]/90 border border-[var(--border)] hover:border-indigo-400/50">
+                        <button type="button" data-search-open-group="${escHtml(m.id)}" data-search-open-cat="${escHtml(m.catName)}" data-search-open-sg="${escHtml(m.sg)}" class="min-w-0 flex-1 text-left truncate text-[10.5px]">
+                          <span class="text-[9.5px] px-1 py-0.2 rounded bg-slate-700/70 text-slate-300 mr-1">${shortCat[m.catName] || m.catName}</span>
+                          <span class="text-[var(--text-main)] font-medium hover:text-sky-300">${escHtml(m.sg ? `${m.name} · ${m.sg}` : m.name)}</span>
+                        </button>
+                        ${renderPinBtn(m.id, m.sg)}
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>`;
+          });
+          html += `</div>`;
+        }
+
+        if (topGroups.length) {
+          html += `
+            <div class="space-y-1.5">
+              <div class="text-[10.5px] font-semibold text-indigo-300 px-1">符合關鍵字的市場族群（${groupMatches.length} 組）</div>
+              <div class="space-y-1">
+                ${topGroups.map(({ catName, g, matchedSgs }) => {
+                  const previewSg = matchedSgs.length === 1 ? matchedSgs[0].name : '';
+                  const sgNote = matchedSgs.length ? `<span class="ml-1.5 text-[10px] text-indigo-300">▸ ${matchedSgs.map(x => escHtml(x.name)).join(' / ')}</span>` : '';
+                  return `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#161f30] border border-[var(--border)] hover:border-indigo-400/50">
+                      <button type="button" data-search-open-group="${escHtml(g.id)}" data-search-open-cat="${escHtml(catName)}" data-search-open-sg="${escHtml(previewSg)}" class="min-w-0 flex-1 text-left truncate text-[11px]">
+                        <span class="text-[9.5px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 mr-1.5">${shortCat[catName] || catName}</span>
+                        <span class="font-semibold text-[var(--text-main)] hover:text-sky-300">${escHtml(g.name)}</span>
+                        <span class="text-[10px] text-[var(--text-dim)] ml-1">(${g.codes.length}檔)</span>
+                        ${sgNote}
+                      </button>
+                      ${renderPinBtn(g.id, previewSg)}
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>`;
+        }
+
+        if (!topStocks.length && !topGroups.length) {
+          html = `<div class="p-6 text-center text-[var(--text-dim)]">找不到符合「<span class="text-[var(--text-main)]">${escHtml(rawQ)}</span>」的個股或族群，請試試代號（如 2330）或產業關鍵字（如 矽光子、CCL）。</div>`;
+        }
+
+        bodyEl.innerHTML = html;
       }
 
       function getAllGroupsFlat() {
@@ -5089,14 +5379,88 @@
           switchStockSymbol(e.target.value);
         });
         document.getElementById('btnLoadStock').addEventListener('click', () => {
-          switchStockSymbol(document.getElementById('stockCodeInput').value);
+          openUnifiedSearch(true);
         });
-        document.getElementById('stockCodeInput').addEventListener('keydown', (e) => {
+        const stockInputEl = document.getElementById('stockCodeInput');
+        stockInputEl.addEventListener('focus', () => {
+          openUnifiedSearch(false);
+        });
+        stockInputEl.addEventListener('input', () => {
+          openUnifiedSearch(false);
+        });
+        stockInputEl.addEventListener('keydown', async (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            switchStockSymbol(e.target.value);
+            const q = e.target.value.trim();
+            const dd = document.getElementById('unifiedSearchDropdown');
+            const alreadyShown = dd && !dd.classList.contains('hidden') && dd.dataset.lastQuery === q;
+            if (!alreadyShown) {
+              await openUnifiedSearch(true);
+              return;
+            }
+            const resolved = resolveStockQuery(q);
+            const hasDirStock = !!(resolved && state.sectorBoard.data?.stocks?.[resolved]);
+            if (hasDirStock || /^[0-9]{4,6}$/.test(resolved)) {
+              closeUnifiedSearch();
+              switchStockSymbol(resolved);
+            } else {
+              await openUnifiedSearch(true);
+            }
+          } else if (e.key === 'Escape') {
+            closeUnifiedSearch();
+            e.target.blur();
           }
         });
+        document.getElementById('btnCloseUnifiedSearch').addEventListener('click', closeUnifiedSearch);
+        document.getElementById('unifiedSearchBody').addEventListener('click', async (ev) => {
+          const chartBtn = ev.target.closest('[data-search-chart]');
+          if (chartBtn) {
+            const code = chartBtn.dataset.searchChart;
+            closeUnifiedSearch();
+            switchStockSymbol(code);
+            return;
+          }
+          const starBtn = ev.target.closest('[data-search-star]');
+          if (starBtn) {
+            toggleStockInWatchGroup(starBtn.dataset.searchStar);
+            renderUnifiedSearchDropdown();
+            return;
+          }
+          const pinBtn = ev.target.closest('[data-search-pin-group]');
+          if (pinBtn) {
+            toggleGroupRefInWatch(pinBtn.dataset.searchPinGroup, pinBtn.dataset.searchPinSg || '');
+            renderUnifiedSearchDropdown();
+            return;
+          }
+          const openGrpBtn = ev.target.closest('[data-search-open-group]');
+          if (openGrpBtn) {
+            const gId = openGrpBtn.dataset.searchOpenGroup;
+            const cat = openGrpBtn.dataset.searchOpenCat;
+            const sg = openGrpBtn.dataset.searchOpenSg || '';
+            closeUnifiedSearch();
+            state.sectorBoard.activeCat = cat;
+            state.sectorBoard.activeGroupId = gId;
+            state.sectorBoard.activeSubgroup = sg;
+            await openSectorBoard();
+            return;
+          }
+          const expandMoreBtn = ev.target.closest('[data-search-expand]');
+          if (expandMoreBtn) {
+            const code = expandMoreBtn.dataset.searchExpand;
+            if (!state.sectorBoard.expandedSearchCodes) state.sectorBoard.expandedSearchCodes = new Set();
+            if (state.sectorBoard.expandedSearchCodes.has(code)) state.sectorBoard.expandedSearchCodes.delete(code);
+            else state.sectorBoard.expandedSearchCodes.add(code);
+            renderUnifiedSearchDropdown();
+          }
+        });
+        document.addEventListener('mousedown', (ev) => {
+          const dd = document.getElementById('unifiedSearchDropdown');
+          if (!dd || dd.classList.contains('hidden')) return;
+          if (dd.contains(ev.target) || ev.target.id === 'stockCodeInput' || ev.target.id === 'btnLoadStock') return;
+          closeUnifiedSearch();
+        });
+        document.getElementById('btnSectorPrevGroup').addEventListener('click', () => cycleSectorGroup(-1));
+        document.getElementById('btnSectorNextGroup').addEventListener('click', () => cycleSectorGroup(1));
         document.getElementById('btnSectorBoard').addEventListener('click', () => {
           if (state.sectorBoard.open) closeSectorBoard();
           else openSectorBoard();
@@ -5153,11 +5517,6 @@
         });
         document.getElementById('chkSectorAutoRefresh').addEventListener('change', (e) => {
           state.sectorBoard.autoRefresh = e.target.checked;
-        });
-        document.getElementById('sectorSearchInput').addEventListener('input', (e) => {
-          state.sectorBoard.search = e.target.value;
-          renderSectorGroupList();
-          renderSectorQuotesTable();
         });
         document.querySelectorAll('#sectorBoardPanel th[data-sort]').forEach(th => {
           th.addEventListener('click', () => {
@@ -5618,6 +5977,8 @@
             }
           }
           if (e.key === 'Escape') {
+            const dd = document.getElementById('unifiedSearchDropdown');
+            if (dd && !dd.classList.contains('hidden')) { closeUnifiedSearch(); return; }
             if (state.sectorBoard.open && state.sectorBoard.expanded) { setSectorBoardExpanded(false); return; }
             if (state.sectorBoard.open) { closeSectorBoard(); return; }
             setActiveTool('select');
