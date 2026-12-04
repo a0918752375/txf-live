@@ -353,6 +353,7 @@
         <select id="stockPresetSelect" class="max-w-[116px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
         <input id="stockCodeInput" type="text" maxlength="16" placeholder="代號或股名" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] uppercase focus:outline-none focus:border-sky-400" />
         <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0">查詢</button>
+        <button id="btnBackToSector" type="button" class="hidden px-2.5 py-1 rounded text-[11px] font-bold bg-amber-400 text-slate-950 hover:bg-amber-300 shadow-sm transition shrink-0 max-w-[170px] truncate" title="回到剛才瀏覽的族群看盤（可點此鈕、按滑鼠上一頁／Alt+← 或 Backspace 返回）">← 回族群</button>
         <button id="btnSectorBoard" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/60 hover:bg-indigo-500/40 transition shrink-0" title="開啟 256 個市場族群即時報價看板">族群報價</button>
       </div>
 
@@ -594,7 +595,7 @@
           </div>
           <div class="flex items-center gap-2 text-[11px] shrink-0">
             <button id="btnPinGroupToWatch" type="button" class="px-2 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 hover:bg-amber-500/25 font-semibold transition" title="將目前族群（或所選細分類）加入「⭐ 自選」一起觀察">＋加入自選族群</button>
-            <button id="btnSectorExpand" type="button" class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/50 hover:bg-emerald-500/25 font-semibold transition whitespace-nowrap" title="放大至整個瀏覽器畫面（全頁模式按 Enter 切換下一個族群、Shift+Enter 上一個、Esc 還原）">⛶ 全頁放大</button>
+            <button id="btnSectorExpand" type="button" class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/50 hover:bg-emerald-500/25 font-semibold transition whitespace-nowrap" title="放大至整個瀏覽器畫面（全頁模式按 → 切換下一族群、← 切換上一族群、Esc 還原）">⛶ 全頁放大</button>
             <label class="flex items-center gap-1 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-main)] whitespace-nowrap" title="永豐即時推播上限為 40 檔；勾選可在背景每 1.5 秒補齊第 41 檔以後、尚未成交標的及無本機橋接時之完整快照">
               <input id="chkSectorAutoRefresh" type="checkbox" checked class="accent-sky-400 rounded" />
               <span>即時更新</span>
@@ -1171,6 +1172,7 @@
           lastFetchStr: '',
           autoRefresh: true,
           expanded: false,
+          returnOrigin: null,
           timer: null
         },
         shioaji: {
@@ -3095,7 +3097,7 @@
 
           const keyHint = document.createElement('span');
           keyHint.className = 'text-[10px] text-[var(--text-dim)] hidden sm:inline';
-          keyHint.textContent = 'Enter 切換下個族群';
+          keyHint.textContent = '← / → 切換上下族群';
           rightWrap.appendChild(keyHint);
 
           const addMoreBtn = document.createElement('button');
@@ -3438,8 +3440,67 @@
           });
         });
         tbody.querySelectorAll('tr[data-code]').forEach(tr => {
-          tr.addEventListener('click', () => switchStockSymbol(tr.dataset.code));
+          tr.addEventListener('click', () => openStockFromSector(tr.dataset.code));
         });
+      }
+
+      function updateBackToSectorButton() {
+        const btn = document.getElementById('btnBackToSector');
+        if (!btn) return;
+        const origin = state.sectorBoard.returnOrigin;
+        if (!state.sectorBoard.open && origin && state.market === 'stock') {
+          btn.textContent = origin.label ? `← 回 ${origin.label}` : '← 回族群';
+          btn.classList.remove('hidden');
+        } else {
+          btn.classList.add('hidden');
+        }
+      }
+
+      async function openStockFromSector(code) {
+        const grp = getActiveSectorGroup();
+        const tableWrap = document.querySelector('#sectorQuotesTbody')?.closest('.overflow-auto');
+        let label = grp ? grp.name : '族群';
+        if (grp && grp.isCustom) {
+          if (state.sectorBoard.activeSubgroup) {
+            const matched = resolveCustomSections(grp).find(s => s.key === state.sectorBoard.activeSubgroup);
+            label = matched ? matched.name : grp.name;
+          } else {
+            label = grp.name;
+          }
+        } else if (grp && state.sectorBoard.activeSubgroup) {
+          label = state.sectorBoard.activeSubgroup;
+        }
+        state.sectorBoard.returnOrigin = {
+          cat: state.sectorBoard.activeCat,
+          groupId: state.sectorBoard.activeGroupId,
+          subgroup: state.sectorBoard.activeSubgroup,
+          expanded: !!state.sectorBoard.expanded,
+          scrollTop: tableWrap ? tableWrap.scrollTop : 0,
+          label
+        };
+        try {
+          window.history.pushState({ sectorReturn: true, code }, '', window.location.href);
+        } catch (e) {}
+        await switchStockSymbol(code);
+        updateBackToSectorButton();
+      }
+
+      async function returnToOriginSector() {
+        const origin = state.sectorBoard.returnOrigin;
+        if (!origin) return;
+        state.sectorBoard.returnOrigin = null;
+        state.sectorBoard.activeCat = origin.cat;
+        state.sectorBoard.activeGroupId = origin.groupId;
+        state.sectorBoard.activeSubgroup = origin.subgroup || '';
+        await openSectorBoard();
+        if (origin.expanded) {
+          setSectorBoardExpanded(true);
+        }
+        const wrap = document.querySelector('#sectorQuotesTbody')?.closest('.overflow-auto');
+        if (wrap && origin.scrollTop) {
+          wrap.scrollTop = origin.scrollTop;
+        }
+        updateBackToSectorButton();
       }
 
       async function openSectorBoard() {
@@ -3450,6 +3511,7 @@
         panel.classList.remove('hidden');
         panel.classList.add('flex');
         if (btn) btn.classList.add('ring-2', 'ring-indigo-300');
+        updateBackToSectorButton();
 
         await loadMarketGroupsData();
         renderSectorCategoryTabs();
@@ -3553,6 +3615,7 @@
           clearInterval(state.sectorBoard.timer);
           state.sectorBoard.timer = null;
         }
+        updateBackToSectorButton();
       }
 
       // ============================================================
@@ -5053,6 +5116,7 @@
             switchStockSymbol(e.target.value);
           }
         });
+        document.getElementById('btnBackToSector').addEventListener('click', returnToOriginSector);
         document.getElementById('btnSectorBoard').addEventListener('click', () => {
           if (state.sectorBoard.open) closeSectorBoard();
           else openSectorBoard();
@@ -5516,15 +5580,23 @@
         // Keyboard shortcuts
         window.addEventListener('keydown', (e) => {
           if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
-          if (e.key === 'Enter' && state.sectorBoard.open && state.sectorBoard.expanded) {
+          if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && state.sectorBoard.open && state.sectorBoard.expanded && !e.altKey) {
             if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
             e.preventDefault();
             e.stopPropagation();
             if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
               document.activeElement.blur();
             }
-            cycleExpandedSectorGroup(e.shiftKey ? -1 : 1);
+            cycleExpandedSectorGroup(e.key === 'ArrowRight' ? 1 : -1);
             return;
+          }
+          if (!state.sectorBoard.open && state.sectorBoard.returnOrigin && isStockMode()) {
+            if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !state.selectedDrawing)) {
+              if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
+              e.preventDefault();
+              returnToOriginSector();
+              return;
+            }
           }
           if (e.key === 'Escape') {
             if (state.sectorBoard.open && state.sectorBoard.expanded) { setSectorBoardExpanded(false); return; }
@@ -5549,6 +5621,12 @@
             pane.stickyCrosshair = true;
             focusChartBar(pane, next);
             renderSparkline();
+          }
+        });
+
+        window.addEventListener('popstate', () => {
+          if (!state.sectorBoard.open && state.sectorBoard.returnOrigin) {
+            returnToOriginSector();
           }
         });
 
