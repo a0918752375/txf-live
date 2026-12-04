@@ -242,6 +242,10 @@
     #sectorBoardPanel.sector-expanded td.hidden {
       display: table-cell;
     }
+    #sectorQuotesTbody tr {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 36px;
+    }
     .resizer-v {
       touch-action: none;
       user-select: none;
@@ -353,8 +357,7 @@
         <select id="stockPresetSelect" class="max-w-[116px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
         <input id="stockCodeInput" type="text" maxlength="16" placeholder="代號或股名" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] uppercase focus:outline-none focus:border-sky-400" />
         <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0">查詢</button>
-        <button id="btnBackToSector" type="button" class="hidden px-2.5 py-1 rounded text-[11px] font-bold bg-amber-400 text-slate-950 hover:bg-amber-300 shadow-sm transition shrink-0 max-w-[170px] truncate" title="回到剛才瀏覽的族群看盤（可點此鈕、按滑鼠上一頁／Alt+← 或 Backspace 返回）">← 回族群</button>
-        <button id="btnSectorBoard" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/60 hover:bg-indigo-500/40 transition shrink-0" title="開啟 256 個市場族群即時報價看板">族群報價</button>
+        <button id="btnSectorBoard" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-500/25 text-indigo-200 border border-indigo-400/60 hover:bg-indigo-500/40 transition shrink-0" title="開啟 256 個市場族群即時報價看板（點進個股看盤後按空白鍵可快速返回族群）">族群報價</button>
       </div>
 
       <!-- Layout Selector -->
@@ -1172,6 +1175,7 @@
           lastFetchStr: '',
           autoRefresh: true,
           expanded: false,
+          inFlight: false,
           returnOrigin: null,
           timer: null
         },
@@ -1181,7 +1185,11 @@
           ws: null,
           wsConnected: false,
           reconnectTimer: null,
-          sectorRenderTimer: null
+          sectorRenderTimer: null,
+          liveChartRafPending: false,
+          lastSubSymbol: '',
+          lastSubFutures: '',
+          lastGroupKey: ''
         },
         // 4 Pane configs
         panes: [
@@ -1507,10 +1515,18 @@
           }
         });
 
-        updateLiveTickerUI();
-        if (!state.replay.active) {
-          renderAllPanes();
-          updateDataWindowFromActivePane();
+        if (!state.sectorBoard.open) {
+          updateLiveTickerUI();
+          if (!state.replay.active && !state.shioaji.liveChartRafPending) {
+            state.shioaji.liveChartRafPending = true;
+            requestAnimationFrame(() => {
+              state.shioaji.liveChartRafPending = false;
+              if (!state.sectorBoard.open && !state.replay.active) {
+                renderAllPanes();
+                updateDataWindowFromActivePane();
+              }
+            });
+          }
         }
       }
 
@@ -3112,53 +3128,68 @@
           : `${grp.catName} · ${grp.name}`;
       }
 
-      async function refreshActiveSectorQuotes() {
+      async function refreshActiveSectorQuotes(force = true) {
         const grp = getActiveSectorGroup();
         const data = state.sectorBoard.data;
         if (!grp || !data) return;
 
         const visibleCodes = getVisibleGroupCodes(grp);
         updateSectorActiveTitle(grp);
-        renderSectorSubgroupBar();
-        renderSectorQuotesTable();
-        if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+        if (force) {
+          renderSectorSubgroupBar();
+          renderSectorQuotesTable();
+          if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+        }
 
         if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
         const targetCodes = (visibleCodes.length ? visibleCodes : (grp.codes || [])).slice(0, 240);
+        if (!targetCodes.length) return;
+
+        const missingAny = targetCodes.some(c => !state.sectorBoard.quotes[c]);
+        const marketOpen = isMarketTradingNow(true);
+        const wsCoversAll = targetCodes.length <= 40 && state.shioaji.enabled && state.shioaji.wsConnected;
+        // After hours or when WS already streams <=40 codes, avoid hammering /api/stock-batch unless missing or forced
+        if (!force && !missingAny && (!marketOpen || wsCoversAll)) {
+          return;
+        }
+        if (state.sectorBoard.inFlight) return;
+
         const channels = targetCodes.map(code => {
           const s = data.stocks[code];
           const prefix = (s && s[2] === 1) ? 'otc' : 'tse';
           return `${prefix}_${code}.tw`;
         });
-        if (!channels.length) return;
-
         const targetGroupId = grp.id;
+        state.sectorBoard.inFlight = true;
         try {
-          const chunks = [];
-          for (let i = 0; i < channels.length; i += 100) {
-            chunks.push(channels.slice(i, i + 100));
-          }
-          const responses = await Promise.all(
-            chunks.map(ch =>
-              fetch(`/api/stock-batch?ex_ch=${encodeURIComponent(ch.join('|'))}`, { cache: 'no-store' })
-                .then(r => (r.ok ? r.json() : null))
-                .catch(() => null)
-            )
-          );
           let mergedAny = false;
-          responses.forEach(payload => {
+          let valueChanged = false;
+          for (let i = 0; i < channels.length; i += 100) {
+            if (!state.sectorBoard.open) break;
+            const ch = channels.slice(i, i + 100);
+            const payload = await fetch(`/api/stock-batch?ex_ch=${encodeURIComponent(ch.join('|'))}`, { cache: 'no-store' })
+              .then(r => (r.ok ? r.json() : null))
+              .catch(() => null);
             if (payload && payload.quotes) {
-              Object.assign(state.sectorBoard.quotes, payload.quotes);
               mergedAny = true;
+              for (const [k, nq] of Object.entries(payload.quotes)) {
+                const pq = state.sectorBoard.quotes[k];
+                if (!pq || pq.price !== nq.price || pq.chg !== nq.chg || pq.volume !== nq.volume || pq.bid1 !== nq.bid1 || pq.ask1 !== nq.ask1) {
+                  valueChanged = true;
+                }
+                state.sectorBoard.quotes[k] = nq;
+              }
             }
-          });
+          }
           if (mergedAny) {
             state.sectorBoard.lastFetchStr = new Date().toTimeString().slice(0, 8);
-            if (state.sectorBoard.open && state.sectorBoard.activeGroupId === targetGroupId) {
+            if (state.sectorBoard.open && state.sectorBoard.activeGroupId === targetGroupId && (force || valueChanged)) {
               renderSectorQuotesTable();
             }
           }
-        } catch (err) {}
+        } catch (err) {} finally {
+          state.sectorBoard.inFlight = false;
+        }
       }
 
       function buildStockRowMetric(code, subName, starSet) {
@@ -3383,50 +3414,6 @@
         }
 
         tbody.innerHTML = html;
-        tbody.querySelectorAll('button[data-star]').forEach(btn => {
-          btn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            toggleStockInWatchGroup(btn.dataset.star, grp.isCustom ? grp.id : '');
-          });
-        });
-        tbody.querySelectorAll('button[data-sec-move]').forEach(btn => {
-          btn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            moveGroupRefInWatch(btn.dataset.secMove, parseInt(btn.dataset.delta, 10));
-          });
-        });
-          const soloBtn = tbody.querySelectorAll('button[data-sec-solo]');
-          soloBtn.forEach(btn => {
-            btn.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              state.sectorBoard.activeSubgroup = btn.dataset.secSolo;
-              renderSectorGroupList();
-              renderSectorSubgroupBar();
-              renderSectorQuotesTable();
-              if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
-            });
-          });
-        tbody.querySelectorAll('button[data-sec-del]').forEach(btn => {
-          btn.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            toggleGroupRefInWatch(btn.dataset.secDel, btn.dataset.secSg || '', grp.id);
-          });
-        });
-        tbody.querySelectorAll('tr[data-code]').forEach(tr => {
-          tr.addEventListener('click', () => openStockFromSector(tr.dataset.code));
-        });
-      }
-
-      function updateBackToSectorButton() {
-        const btn = document.getElementById('btnBackToSector');
-        if (!btn) return;
-        const origin = state.sectorBoard.returnOrigin;
-        if (!state.sectorBoard.open && origin && state.market === 'stock') {
-          btn.textContent = origin.label ? `← 回 ${origin.label}` : '← 回族群';
-          btn.classList.remove('hidden');
-        } else {
-          btn.classList.add('hidden');
-        }
       }
 
       async function openStockFromSector(code) {
@@ -3455,7 +3442,6 @@
           window.history.pushState({ sectorReturn: true, code }, '', window.location.href);
         } catch (e) {}
         await switchStockSymbol(code);
-        updateBackToSectorButton();
       }
 
       async function returnToOriginSector() {
@@ -3473,7 +3459,6 @@
         if (wrap && origin.scrollTop) {
           wrap.scrollTop = origin.scrollTop;
         }
-        updateBackToSectorButton();
       }
 
       async function openSectorBoard() {
@@ -3484,18 +3469,17 @@
         panel.classList.remove('hidden');
         panel.classList.add('flex');
         if (btn) btn.classList.add('ring-2', 'ring-indigo-300');
-        updateBackToSectorButton();
 
         await loadMarketGroupsData();
         renderSectorCategoryTabs();
         renderSectorGroupList();
-        refreshActiveSectorQuotes();
+        refreshActiveSectorQuotes(true);
 
         if (state.sectorBoard.timer) clearInterval(state.sectorBoard.timer);
-        const sectorMs = state.shioaji.enabled ? 1500 : 5000;
+        const sectorMs = state.shioaji.enabled ? 3000 : 6000;
         state.sectorBoard.timer = setInterval(() => {
           if (state.sectorBoard.open && state.sectorBoard.autoRefresh) {
-            refreshActiveSectorQuotes();
+            refreshActiveSectorQuotes(false);
           }
         }, sectorMs);
       }
@@ -3592,7 +3576,14 @@
           clearInterval(state.sectorBoard.timer);
           state.sectorBoard.timer = null;
         }
-        updateBackToSectorButton();
+        if (state.shioaji.lastGroupKey) {
+          state.shioaji.lastGroupKey = '';
+          sendShioajiWs({ type: 'subscribe_group', codes: [] });
+        }
+        if (!state.replay.active) {
+          renderAllPanes();
+          updateDataWindowFromActivePane();
+        }
       }
 
       // ============================================================
@@ -3609,15 +3600,25 @@
       function syncShioajiSubscriptions() {
         if (!state.shioaji.enabled || !state.shioaji.wsConnected) return;
         if (isStockMode() && state.stockSymbol) {
-          sendShioajiWs({ type: 'subscribe', symbol: state.stockSymbol });
+          if (state.shioaji.lastSubSymbol !== state.stockSymbol) {
+            state.shioaji.lastSubSymbol = state.stockSymbol;
+            state.shioaji.lastSubFutures = '';
+            sendShioajiWs({ type: 'subscribe', symbol: state.stockSymbol });
+          }
         } else if (!isStockMode() && state.contract === 'TXF') {
-          sendShioajiWs({ type: 'subscribe_futures', symbol: 'TXF' });
+          if (state.shioaji.lastSubFutures !== 'TXF') {
+            state.shioaji.lastSubFutures = 'TXF';
+            state.shioaji.lastSubSymbol = '';
+            sendShioajiWs({ type: 'subscribe_futures', symbol: 'TXF' });
+          }
         }
         if (state.sectorBoard.open) {
           const grp = getActiveSectorGroup();
-          const vis = getVisibleGroupCodes(grp);
-          if (vis.length) {
-            sendShioajiWs({ type: 'subscribe_group', codes: vis.slice(0, 40) });
+          const vis = getVisibleGroupCodes(grp).slice(0, 40);
+          const visKey = vis.join(',');
+          if (vis.length && visKey !== state.shioaji.lastGroupKey) {
+            state.shioaji.lastGroupKey = visKey;
+            sendShioajiWs({ type: 'subscribe_group', codes: vis });
           }
         }
       }
@@ -3627,7 +3628,7 @@
         state.shioaji.sectorRenderTimer = setTimeout(() => {
           state.shioaji.sectorRenderTimer = null;
           if (state.sectorBoard.open) renderSectorQuotesTable();
-        }, 200);
+        }, 450);
       }
 
       function handleShioajiWsMessage(msg) {
@@ -3730,6 +3731,9 @@
         state.shioaji.ws = ws;
         ws.onopen = () => {
           state.shioaji.wsConnected = true;
+          state.shioaji.lastSubSymbol = '';
+          state.shioaji.lastSubFutures = '';
+          state.shioaji.lastGroupKey = '';
           syncShioajiSubscriptions();
           if (isStockMode()) {
             state.live.statusText = '⚡ 永豐 Shioaji 已連線';
@@ -5093,14 +5097,48 @@
             switchStockSymbol(e.target.value);
           }
         });
-        document.getElementById('btnBackToSector').addEventListener('click', returnToOriginSector);
         document.getElementById('btnSectorBoard').addEventListener('click', () => {
           if (state.sectorBoard.open) closeSectorBoard();
           else openSectorBoard();
         });
         document.getElementById('btnCloseSectorBoard').addEventListener('click', closeSectorBoard);
         document.getElementById('btnCloseSectorBoardRight').addEventListener('click', closeSectorBoard);
-        document.getElementById('btnRefreshSector').addEventListener('click', refreshActiveSectorQuotes);
+        document.getElementById('btnRefreshSector').addEventListener('click', () => refreshActiveSectorQuotes(true));
+        document.getElementById('sectorQuotesTbody').addEventListener('click', (ev) => {
+          const grp = getActiveSectorGroup();
+          const starBtn = ev.target.closest('button[data-star]');
+          if (starBtn) {
+            ev.stopPropagation();
+            toggleStockInWatchGroup(starBtn.dataset.star, grp?.isCustom ? grp.id : '');
+            return;
+          }
+          const moveBtn = ev.target.closest('button[data-sec-move]');
+          if (moveBtn) {
+            ev.stopPropagation();
+            moveGroupRefInWatch(moveBtn.dataset.secMove, parseInt(moveBtn.dataset.delta, 10));
+            return;
+          }
+          const soloBtn = ev.target.closest('button[data-sec-solo]');
+          if (soloBtn) {
+            ev.stopPropagation();
+            state.sectorBoard.activeSubgroup = soloBtn.dataset.secSolo;
+            renderSectorGroupList();
+            renderSectorSubgroupBar();
+            renderSectorQuotesTable();
+            if (typeof syncShioajiSubscriptions === 'function') syncShioajiSubscriptions();
+            return;
+          }
+          const delBtn = ev.target.closest('button[data-sec-del]');
+          if (delBtn) {
+            ev.stopPropagation();
+            toggleGroupRefInWatch(delBtn.dataset.secDel, delBtn.dataset.secSg || '', grp ? grp.id : '');
+            return;
+          }
+          const tr = ev.target.closest('tr[data-code]');
+          if (tr) {
+            openStockFromSector(tr.dataset.code);
+          }
+        });
         document.getElementById('btnPinGroupToWatch').addEventListener('click', () => {
           const grp = getActiveSectorGroup();
           if (grp && !grp.isCustom) {
@@ -5568,9 +5606,13 @@
             return;
           }
           if (!state.sectorBoard.open && state.sectorBoard.returnOrigin && isStockMode()) {
-            if ((e.altKey && e.key === 'ArrowLeft') || (e.key === 'Backspace' && !state.selectedDrawing)) {
+            if ((e.altKey && e.key === 'ArrowLeft') || (e.code === 'Space' || e.key === ' ')) {
               if (document.querySelector('.modal-backdrop:not(.hidden)')) return;
               e.preventDefault();
+              e.stopPropagation();
+              if (document.activeElement && document.activeElement.tagName === 'BUTTON') {
+                document.activeElement.blur();
+              }
               returnToOriginSector();
               return;
             }
