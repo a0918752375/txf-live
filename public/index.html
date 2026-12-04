@@ -273,26 +273,33 @@
 
   <!-- 1. TOP GLOBAL HEADER -->
   <header class="app-header flex items-center justify-between px-3 h-11 shrink-0 gap-2 text-xs">
-    <div class="flex items-center gap-2.5 min-w-0">
-      <button id="btnToggleMobileData" class="md:hidden btn-header px-2 py-1 rounded text-[11px]" title="資料視窗">資料</button>
+    <div class="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
+      <button id="btnToggleMobileData" class="md:hidden btn-header px-2 py-1 rounded text-[11px] shrink-0" title="資料視窗">資料</button>
       <div class="flex items-center gap-2 shrink-0">
-        <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-[11px]">TX</span>
+        <span id="hdrLogoBadge" class="inline-flex items-center justify-center w-6 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-[11px]">TX</span>
         <div class="leading-tight">
-          <div class="font-bold text-slate-100 text-[13px] tracking-wide">台指即時</div>
+          <div id="hdrLogoTitle" class="font-bold text-slate-100 text-[13px] tracking-wide">台指即時</div>
           <div class="text-[9px] text-amber-400/90 tracking-widest font-semibold">CHART WORKBENCH</div>
         </div>
       </div>
 
-      <div class="h-5 w-px bg-slate-700/80 hidden sm:block"></div>
+      <div class="h-5 w-px bg-slate-700/80 hidden sm:block shrink-0"></div>
 
-      <!-- Contract Selector -->
-      <select id="contractSelect" class="bg-[#172030] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus:border-amber-400">
+      <!-- Contract Selector (Futures) -->
+      <select id="contractSelect" class="shrink-0 bg-[#172030] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] font-medium focus:outline-none focus:border-amber-400">
         <option value="TXF">TXF 臺股期貨連續月</option>
       </select>
 
+      <!-- Stock Selector (Taiwan Stocks) -->
+      <div id="stockSelectorWrap" class="hidden items-center gap-1 shrink-0">
+        <select id="stockPresetSelect" class="max-w-[132px] bg-[#172030] text-slate-100 border border-sky-500/40 rounded px-1.5 py-1 text-[11px] font-medium focus:outline-none focus:border-sky-400"></select>
+        <input id="stockCodeInput" type="text" maxlength="8" placeholder="代號 2330" class="w-20 bg-[#0f1623] text-slate-100 border border-[#2b3850] rounded px-1.5 py-1 text-[11px] font-mono uppercase focus:outline-none focus:border-sky-400" />
+        <button id="btnLoadStock" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/50 hover:bg-sky-500/30 transition shrink-0">查詢</button>
+      </div>
+
       <!-- Layout Selector -->
-      <div class="flex items-center gap-1.5">
-        <span class="text-slate-400 hidden lg:inline">畫面配置</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="text-slate-400 hidden xl:inline">畫面配置</span>
         <select id="layoutSelect" class="bg-[#172030] text-slate-100 border border-[#2b3850] rounded px-2 py-1 text-[11px] focus:outline-none focus:border-amber-400">
           <option value="1">單圖</option>
           <option value="2">上下兩圖</option>
@@ -302,31 +309,38 @@
       </div>
 
       <!-- Sync Checkboxes -->
-      <div class="hidden md:flex items-center gap-3 ml-1">
-        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white" title="各圖跟隨黃色主圖框選定的 K 棒時間">
+      <div class="hidden md:flex items-center gap-2.5 ml-0.5 shrink-0">
+        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white whitespace-nowrap" title="各圖跟隨黃色主圖框選定的 K 棒時間">
           <input id="chkTimeSync" type="checkbox" checked class="accent-amber-400 rounded" />
           <span>時間同步</span>
         </label>
-        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white" title="同步同商品之水平線、箱型框與圓形，箭頭維持各圖獨立">
+        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white whitespace-nowrap" title="同步同商品之水平線、箱型框與圓形，箭頭維持各圖獨立">
           <input id="chkDrawSync" type="checkbox" checked class="accent-amber-400 rounded" />
           <span>繪圖同步</span>
         </label>
+      </div>
+
+      <!-- Market Mode Switcher (Futures vs Stocks, placed right of 繪圖同步) -->
+      <div class="h-5 w-px bg-slate-700/80 hidden md:block shrink-0"></div>
+      <div class="inline-flex items-center rounded-md p-0.5 bg-[#0f1623] border border-[#2b3850] shrink-0 gap-1" role="group" aria-label="期貨與股票模式切換">
+        <button id="btnModeFutures" type="button" class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-400 text-slate-950 shadow-sm transition">期貨</button>
+        <button id="btnModeStock" type="button" class="px-2.5 py-0.5 rounded text-[11px] font-semibold text-sky-300 hover:bg-sky-500/15 transition">股票</button>
       </div>
     </div>
 
     <!-- Right Global Controls -->
     <div class="flex items-center gap-1.5 shrink-0">
-      <button id="btnLiveSettings" class="btn-header px-2.5 py-1 rounded flex items-center gap-1.5 text-[11px]">
+      <button id="btnLiveSettings" class="btn-header px-2.5 py-1 rounded flex items-center gap-1.5 text-[11px] whitespace-nowrap">
         <span id="hdrLiveDot" class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
         <span id="hdrLiveText">即時報價</span>
       </button>
-      <button id="btnImportCsv" class="btn-header px-2.5 py-1 rounded flex items-center gap-1 text-[11px]">
+      <button id="btnImportCsv" class="btn-header px-2 py-1 rounded flex items-center gap-1 text-[11px] whitespace-nowrap" title="匯入 CSV">
         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-        <span class="hidden sm:inline">匯入 CSV</span>
+        <span class="hidden xl:inline">匯入 CSV</span>
       </button>
-      <button id="btnHelp" class="btn-header px-2.5 py-1 rounded flex items-center gap-1 text-[11px]">
+      <button id="btnHelp" class="btn-header px-2 py-1 rounded flex items-center gap-1 text-[11px] whitespace-nowrap" title="操作說明">
         <span class="font-bold text-amber-400">?</span>
-        <span class="hidden sm:inline">操作說明</span>
+        <span class="hidden xl:inline">操作說明</span>
       </button>
     </div>
   </header>
@@ -681,6 +695,7 @@
       </div>
       <div class="space-y-2 text-[var(--text-muted)] leading-relaxed">
         <p><strong class="text-[var(--text-main)]">真實歷史與基準行情</strong>：大台指（TXF）開機即載入最新群益 <code class="text-amber-400">TX00</code> 與期交所 <code class="text-amber-400">/api/intraday</code> 全盤 5 分 K，並於背景依年份分批補齊 <code class="text-amber-400">2001–2026</code> 共 25 年歷史 5 分 K（來源為 <code class="text-amber-400">TXFR1</code> 連續月歷史檔，自動聚合 60 分 K）；日／週／月線則載入 <code class="text-amber-400">2001–2026</code> 真實歷史日線（<code class="text-amber-400">/data/txf_1d.json</code> ＋ <code class="text-amber-400">/api/history</code>）並無縫銜接即時報價。（註：期交所夜盤於 2017 年 5 月上線，2017-05 前僅含日盤 K 棒）。</p>
+        <p><strong class="text-[var(--text-main)]">台股現貨模式（股票切換）</strong>：支援上市／上櫃個股與 ETF（可由清單選取或自行輸入股票代號），透過 <code class="text-sky-400">/api/stock-quote</code> 串接證交所 TWSE MIS 即時報價與五檔委買賣，並透過 <code class="text-sky-400">/api/stock-history</code> 載入近 60 日 5 分 K、2 年 60 分 K 與 10 年日／週／月線（成交量單位為張）。</p>
         <p><strong class="text-[var(--text-main)]">開棒時間定義</strong>：K 棒時間標記採「開棒時間」，日盤以 08:45 為起點，夜盤以 15:00 為起點；支援 5分、60分、日、週、月週期切換。</p>
         <p><strong class="text-[var(--text-main)]">合約規格參考</strong>：大台 TXF 每點 NT$200（結算/維持保證金 519,000 / 538,000）、小台 MXF 每點 NT$50（129,750 / 134,500）、微台 TMF 每點 NT$10（25,950 / 26,900），最近月契約 TXFZ2026 到期日 2026-12-16。</p>
         <p><strong class="text-[var(--text-main)]">即時報價架構</strong>：正式部署至 Cloudflare Pages 時，前端透過同源 <code class="text-amber-400">/api/quote</code> Pages Function 轉發臺灣期貨交易所 MIS API 取得即時報價；於獨立預覽環境中則自動啟用基準模擬即時串流，方便體驗所有看盤功能。</p>
@@ -702,10 +717,25 @@
       // 1. GROUNDED CONTRACT SPECS & DEFAULT CONFIG
       // ============================================================
       const CONTRACTS = {
-        TXF: { code: 'TXFR1', name: '台股指數連續月', multiplier: 200, margin: '519,000 / 538,000', basePrice: 39153, refPrice: 39350, dayClose: 39363 },
-        MXF: { code: 'MXFR1', name: '小型臺指連續月', multiplier: 50, margin: '129,750 / 134,500', basePrice: 39154, refPrice: 39350, dayClose: 39364 },
-        TMF: { code: 'TMFR1', name: '微型臺指連續月', multiplier: 10, margin: '25,950 / 26,900', basePrice: 39152, refPrice: 39350, dayClose: 39362 }
+        TXF: { code: 'TXFR1', name: '台股指數連續月', multiplier: 200, margin: '519,000 / 538,000', basePrice: 39153, refPrice: 39350, dayClose: 39363 }
       };
+
+      const STOCK_PRESETS = [
+        { code: '2330', name: '台積電', exchange: '上市', basePrice: 2260 },
+        { code: '2317', name: '鴻海', exchange: '上市', basePrice: 215 },
+        { code: '2454', name: '聯發科', exchange: '上市', basePrice: 1350 },
+        { code: '2308', name: '台達電', exchange: '上市', basePrice: 410 },
+        { code: '2382', name: '廣達', exchange: '上市', basePrice: 295 },
+        { code: '2881', name: '富邦金', exchange: '上市', basePrice: 92 },
+        { code: '2882', name: '國泰金', exchange: '上市', basePrice: 68 },
+        { code: '2603', name: '長榮', exchange: '上市', basePrice: 220 },
+        { code: '0050', name: '元大台灣50', exchange: '上市', basePrice: 96.4 },
+        { code: '0056', name: '元大高股息', exchange: '上市', basePrice: 37.5 },
+        { code: '00878', name: '國泰永續高股息', exchange: '上市', basePrice: 22.8 },
+        { code: '00919', name: '群益台灣精選高息', exchange: '上市', basePrice: 23.4 },
+        { code: '8069', name: '元太', exchange: '上櫃', basePrice: 127.5 }
+      ];
+      const STOCK_DIRECTORY = Object.fromEntries(STOCK_PRESETS.map(s => [s.code, s]));
 
       const TIMEFRAMES = [
         { id: '5m', label: '5分', full: '5分鐘圖', minutes: 5 },
@@ -788,10 +818,54 @@
       }
 
       function generateSeries(contractKey, tfId) {
-        const cfg = CONTRACTS[contractKey];
-        const offset = cfg.basePrice - 39153;
-        const rand = mulberry32(contractKey.charCodeAt(0) * 1337 + tfId.charCodeAt(0) * 97 + tfId.length * 31);
+        const cfg = getContractMeta(contractKey);
+        const isStock = cfg.isStock;
+        const seedStr = String(contractKey || 'TXF');
+        let seedNum = tfId.charCodeAt(0) * 97 + tfId.length * 31;
+        for (let sIdx = 0; sIdx < seedStr.length; sIdx++) seedNum += seedStr.charCodeAt(sIdx) * (sIdx + 1) * 131;
+        const rand = mulberry32(seedNum);
         const bars = [];
+
+        if (isStock) {
+          const counts = { '5m': 240, '60m': 300, '1d': 360, '1w': 120, '1M': 48 };
+          const n = counts[tfId] || 240;
+          const stepMs = {
+            '5m': 5 * 60 * 1000,
+            '60m': 60 * 60 * 1000,
+            '1d': 24 * 60 * 60 * 1000,
+            '1w': 7 * 24 * 60 * 60 * 1000,
+            '1M': 30 * 24 * 60 * 60 * 1000
+          }[tfId];
+          const endTs = getBarBucketTs(Date.now(), tfId);
+          const scalePct = tfId === '5m' ? 0.0025 : (tfId === '60m' ? 0.006 : 0.015);
+          const volBase = tfId === '5m' ? 180 : (tfId === '60m' ? 1400 : 12000);
+          let prevClose = roundForSymbol(cfg.basePrice * (0.86 + rand() * 0.14), contractKey);
+          for (let i = 0; i < n; i++) {
+            const ts = endTs - (n - 1 - i) * stepMs;
+            const open = prevClose;
+            const drift = (cfg.basePrice - open) * 0.04;
+            const noise = (rand() - 0.5) * cfg.basePrice * scalePct;
+            let close = roundForSymbol(Math.max(1, open + drift + noise), contractKey);
+            if (i === n - 1) close = cfg.basePrice;
+            const wick = Math.max(getStockTickSize(close), cfg.basePrice * scalePct * 0.35);
+            const high = roundForSymbol(Math.max(open, close) + rand() * wick, contractKey);
+            const low = roundForSymbol(Math.max(0.5, Math.min(open, close) - rand() * wick), contractKey);
+            const tw = getTaiwanParts(ts);
+            bars.push({
+              ts,
+              dateStr: formatDateTW(ts),
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: (tfId === '5m' || tfId === '60m') ? formatTimeTW(ts) : '09:00',
+              session: cfg.exchange || '上市',
+              open, high, low, close,
+              volume: Math.max(10, Math.round(volBase * (0.4 + rand() * 1.4)))
+            });
+            prevClose = close;
+          }
+          return bars;
+        }
+
+        const offset = cfg.basePrice - 39153;
 
         // Target anchor waypoints (index fraction -> target price)
         // Ending at 2026-12-02 03:00 around 39,153
@@ -838,7 +912,6 @@
         for (let i = 0; i < n; i++) {
           const frac = i / Math.max(1, n - 1);
           const ts = endTs - (n - 1 - i) * stepMs;
-          const d = new Date(ts);
           const target = anchorPrice(frac) + offset;
           const open = prevClose;
           const drift = (target - open) * 0.32;
@@ -877,7 +950,12 @@
       // ============================================================
       const state = {
         theme: 'dark',
-        contract: 'TXF',
+        market: 'futures', // 'futures' | 'stock'
+        futuresContract: 'TXF',
+        stockSymbol: '2330',
+        contract: 'TXF', // 'TXF' or 'STK:2330'
+        stockMeta: {},
+        customStocks: [],
         layout: 1,
         activePaneId: 0,
         timeSync: true,
@@ -913,10 +991,13 @@
           statusText: '即時模擬串流（基準：期交所 39,153）',
           connectedLive: false
         },
+        liveByContract: {},
         // Data cache: dataStore[contract][tfId] = bars[]
         dataStore: {},
         // Shared drawings per contract (for horizontal lines, boxes, circles when drawSync=true)
-        sharedDrawings: { TXF: [], MXF: [], TMF: [] },
+        sharedDrawings: { TXF: [] },
+        // Pane-local drawings per contract & paneId
+        paneDrawings: {},
         // 4 Pane configs
         panes: [
           createPane(0, '60m'),
@@ -939,7 +1020,7 @@
           hoverIndex: null,
           hoverY: null,
           stickyCrosshair: false,
-          drawings: [], // pane-local drawings (arrows always here; others if !drawSync)
+          drawings: [], // legacy fallback
           dragState: null
         };
       }
@@ -965,6 +1046,7 @@
       function saveDrawingsToStorage() {
         try {
           localStorage.setItem('txf_wb_shared_drawings', JSON.stringify(state.sharedDrawings));
+          localStorage.setItem('txf_wb_pane_drawings', JSON.stringify(state.paneDrawings));
         } catch (e) {}
       }
       function loadDrawingsFromStorage() {
@@ -973,8 +1055,24 @@
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
-              state.sharedDrawings = Object.assign({ TXF: [], MXF: [], TMF: [] }, parsed);
+              state.sharedDrawings = Object.assign({ TXF: [] }, parsed);
             }
+          }
+          const rawPane = localStorage.getItem('txf_wb_pane_drawings');
+          if (rawPane) {
+            const parsedPane = JSON.parse(rawPane);
+            if (parsedPane && typeof parsedPane === 'object') {
+              state.paneDrawings = parsedPane;
+            }
+          }
+          const rawStocks = localStorage.getItem('txf_wb_custom_stocks');
+          if (rawStocks) {
+            const parsedStocks = JSON.parse(rawStocks);
+            if (Array.isArray(parsedStocks)) state.customStocks = parsedStocks;
+          }
+          const lastStock = localStorage.getItem('txf_wb_last_stock');
+          if (lastStock && /^[A-Z0-9]{2,8}$/.test(lastStock)) {
+            state.stockSymbol = lastStock;
           }
         } catch (e) {}
       }
@@ -1001,6 +1099,61 @@
           minimumFractionDigits: decimals,
           maximumFractionDigits: decimals
         });
+      }
+
+      function isStockMode() {
+        return state.market === 'stock';
+      }
+
+      function getStockCodeFromKey(contractKey) {
+        return String(contractKey || '').startsWith('STK:') ? String(contractKey).slice(4) : '';
+      }
+
+      function getStockTickSize(price) {
+        const p = Number(price) || 0;
+        if (p < 10) return 0.01;
+        if (p < 50) return 0.05;
+        if (p < 100) return 0.1;
+        if (p < 500) return 0.5;
+        if (p < 1000) return 1;
+        return 5;
+      }
+
+      function roundForSymbol(val, contractKey = state.contract) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return 0;
+        return String(contractKey).startsWith('STK:') ? Math.round(n * 100) / 100 : Math.round(n);
+      }
+
+      function getPriceDecimals(val, contractKey = state.contract) {
+        if (!String(contractKey).startsWith('STK:')) return 0;
+        const n = Number(val);
+        if (!Number.isFinite(n)) return 2;
+        return (Math.abs(n) < 500 || Math.abs(n - Math.round(n)) > 0.001) ? 2 : 0;
+      }
+
+      function fmtPrice(val, contractKey = state.contract) {
+        return fmtNum(val, getPriceDecimals(val, contractKey));
+      }
+
+      function getContractMeta(contractKey = state.contract) {
+        if (String(contractKey).startsWith('STK:')) {
+          const code = getStockCodeFromKey(contractKey);
+          const preset = STOCK_DIRECTORY[code] || {};
+          const saved = state.customStocks.find(s => s.code === code) || {};
+          const liveMeta = state.stockMeta[code] || {};
+          const base = liveMeta.basePrice || preset.basePrice || saved.basePrice || 100;
+          return {
+            code,
+            name: liveMeta.name || preset.name || saved.name || `台股 ${code}`,
+            exchange: liveMeta.exchange || preset.exchange || saved.exchange || '上市',
+            isStock: true,
+            basePrice: base,
+            refPrice: liveMeta.refPrice || base
+          };
+        }
+        const c = CONTRACTS[contractKey] || CONTRACTS.TXF;
+        return { ...c, isStock: false };
       }
 
       function computeSmaSeries(bars, period) {
@@ -1044,14 +1197,15 @@
       function buildOrderBookFromPrice(price) {
         const bids = [];
         const asks = [];
+        const step = isStockMode() ? getStockTickSize(price) : 1;
         for (let i = 0; i < 5; i++) {
           bids.push({
-            price: price - 1 - i,
-            vol: Math.max(2, Math.round(12 + ((price + i * 7) % 28) + Math.random() * 10))
+            price: roundForSymbol(Math.max(step, price - step * (i + 1))),
+            vol: Math.max(2, Math.round(12 + ((Math.round(price) + i * 7) % 28) + Math.random() * 10))
           });
           asks.push({
-            price: price + 1 + i,
-            vol: Math.max(2, Math.round(10 + ((price + i * 11) % 26) + Math.random() * 10))
+            price: roundForSymbol(price + step * (i + 1)),
+            vol: Math.max(2, Math.round(10 + ((Math.round(price) + i * 11) % 26) + Math.random() * 10))
           });
         }
         state.live.bids = bids;
@@ -1070,8 +1224,8 @@
         let cand = Date.UTC(tw.y, tw.m - 1, tw.day, hh, mm, ss) - TW_OFFSET_MS;
         if (cand - nowTs > 6 * 3600 * 1000) cand -= 24 * 3600 * 1000;
         else if (nowTs - cand > 18 * 3600 * 1000) cand += 24 * 3600 * 1000;
-        // 收盤整點時間 (05:00:00 / 13:45:00) 歸入最後一根 5m/60m K 棒
-        if ((hh === 5 && mm === 0 && ss === 0) || (hh === 13 && mm === 45 && ss === 0)) {
+        // 收盤整點時間歸入最後一根 5m/60m K 棒
+        if ((hh === 5 && mm === 0 && ss === 0) || (hh === 13 && mm === 45 && ss === 0) || (isStockMode() && hh === 13 && mm === 30 && ss === 0)) {
           cand -= 1000;
         }
         return cand;
@@ -1080,12 +1234,12 @@
       function applyLiveTick(price, volDelta, meta) {
         const live = state.live;
         live.prevTickPrice = live.lastPrice;
-        live.lastPrice = Math.round(price);
-        if (meta && typeof meta.refPrice === 'number') live.refPrice = meta.refPrice;
-        if (meta && typeof meta.open === 'number') live.sessionOpen = meta.open;
-        if (meta && typeof meta.high === 'number') live.sessionHigh = Math.max(meta.high, live.lastPrice);
+        live.lastPrice = roundForSymbol(price);
+        if (meta && typeof meta.refPrice === 'number') live.refPrice = roundForSymbol(meta.refPrice);
+        if (meta && typeof meta.open === 'number') live.sessionOpen = roundForSymbol(meta.open);
+        if (meta && typeof meta.high === 'number') live.sessionHigh = Math.max(roundForSymbol(meta.high), live.lastPrice);
         else live.sessionHigh = Math.max(live.sessionHigh, live.lastPrice);
-        if (meta && typeof meta.low === 'number') live.sessionLow = Math.min(meta.low, live.lastPrice);
+        if (meta && typeof meta.low === 'number') live.sessionLow = Math.min(roundForSymbol(meta.low), live.lastPrice);
         else live.sessionLow = Math.min(live.sessionLow, live.lastPrice);
         const prevVol = live.sessionVol;
         let volChanged = true;
@@ -1098,7 +1252,7 @@
 
         if (meta && Array.isArray(meta.bids) && meta.bids.length) {
           live.bids = meta.bids;
-          live.asks = meta.asks;
+          live.asks = meta.asks || [];
         } else {
           buildOrderBookFromPrice(live.lastPrice);
         }
@@ -1110,6 +1264,7 @@
         const tickTs = (meta && meta.quoteTime) ? resolveQuoteTickTs(meta.quoteTime) : Date.now();
         if (meta && meta.quoteTime) live.lastQuoteTime = meta.quoteTime;
         const addVol = (volDelta > 0 && volChanged) ? volDelta : 0;
+        const stockMeta = getContractMeta(state.contract);
         TIMEFRAMES.forEach(tf => {
           const bars = getBars(state.contract, tf.id);
           if (!bars.length) return;
@@ -1117,12 +1272,13 @@
           const last = bars[bars.length - 1];
           if (bucketTs > last.ts) {
             const tw = getTaiwanParts(bucketTs);
+            const sess = stockMeta.isStock ? (stockMeta.exchange || '上市') : ((tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤');
             bars.push({
               ts: bucketTs,
               dateStr: formatDateTW(bucketTs),
               weekday: WEEKDAYS[tw.dow],
-              timeStr: (tf.id === '5m' || tf.id === '60m') ? formatTimeTW(bucketTs) : '08:45',
-              session: (tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤',
+              timeStr: (tf.id === '5m' || tf.id === '60m') ? formatTimeTW(bucketTs) : (stockMeta.isStock ? '09:00' : '08:45'),
+              session: sess,
               open: live.lastPrice,
               high: live.lastPrice,
               low: live.lastPrice,
@@ -1133,7 +1289,11 @@
             last.close = live.lastPrice;
             if (live.lastPrice > last.high) last.high = live.lastPrice;
             if (live.lastPrice < last.low) last.low = live.lastPrice;
-            last.volume += addVol;
+            if (stockMeta.isStock && tf.id === '1d' && meta && typeof meta.totalVol === 'number' && meta.totalVol > 0) {
+              last.volume = Math.max(last.volume, meta.totalVol);
+            } else {
+              last.volume += addVol;
+            }
           }
         });
 
@@ -1144,48 +1304,68 @@
         }
       }
 
-      async function pollLiveEndpoint(url, isTest = false) {
+      async function pollLiveEndpoint(url, isTest = false, expectedContract = state.contract) {
         try {
           const res = await fetch(url, { cache: 'no-store' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
+          if (state.contract !== expectedContract) return false;
           const price = Number(data.price ?? data.lastPrice ?? data.CLastPrice);
           if (!Number.isFinite(price) || price <= 0) throw new Error('報價格式缺少有效 price');
 
+          const stockMode = expectedContract.startsWith('STK:');
+          if (stockMode) {
+            const code = getStockCodeFromKey(expectedContract);
+            state.stockMeta[code] = Object.assign(state.stockMeta[code] || {}, {
+              name: data.name || (state.stockMeta[code]?.name) || code,
+              exchange: data.exchange || (state.stockMeta[code]?.exchange) || '上市',
+              basePrice: roundForSymbol(price, expectedContract),
+              refPrice: roundForSymbol(Number(data.refPrice || price), expectedContract)
+            });
+            rememberCustomStock(code, state.stockMeta[code].name, state.stockMeta[code].exchange, price);
+          }
+
           if (!state.live.connectedLive) {
             // Rebase sample historical bars smoothly to the real live price
-            const liveP = Math.round(price);
+            const liveP = roundForSymbol(price, expectedContract);
             const diff = liveP - state.live.lastPrice;
             TIMEFRAMES.forEach(tf => {
-              const bars = getBars(state.contract, tf.id);
+              const bars = getBars(expectedContract, tf.id);
               if (diff !== 0 && !bars._isRealHistory) {
                 bars.forEach(b => {
-                  b.open += diff; b.high += diff; b.low += diff; b.close += diff;
+                  b.open = roundForSymbol(b.open + diff, expectedContract);
+                  b.high = roundForSymbol(b.high + diff, expectedContract);
+                  b.low = roundForSymbol(b.low + diff, expectedContract);
+                  b.close = roundForSymbol(b.close + diff, expectedContract);
                 });
               }
               if (bars.length) {
                 const last = bars[bars.length - 1];
                 if (tf.id === '1d' && Number.isFinite(Number(data.open)) && Number(data.open) > 0) {
                   const todayStr = formatDateTW(Date.now());
+                  const dOpen = roundForSymbol(Number(data.open), expectedContract);
+                  const dHigh = roundForSymbol(Number(data.high || liveP), expectedContract);
+                  const dLow = roundForSymbol(Number(data.low || liveP), expectedContract);
                   if (bars._isRealHistory && last.dateStr !== todayStr) {
                     const tw = getTaiwanParts(Date.now());
                     bars.push({
                       ts: getBarBucketTs(Date.now(), '1d'),
                       dateStr: todayStr,
                       weekday: WEEKDAYS[tw.dow],
-                      timeStr: '08:45',
-                      session: '日盤',
-                      open: Math.round(Number(data.open)),
-                      high: Math.max(Math.round(Number(data.open)), Math.round(Number(data.high || liveP)), liveP),
-                      low: Math.min(Math.round(Number(data.open)), Math.round(Number(data.low || liveP)), liveP),
+                      timeStr: stockMode ? '09:00' : '08:45',
+                      session: stockMode ? (data.exchange || '上市') : '日盤',
+                      open: dOpen,
+                      high: Math.max(dOpen, dHigh, liveP),
+                      low: Math.min(dOpen, dLow, liveP),
                       close: liveP,
                       volume: Math.max(1, Number(data.volume || 1))
                     });
                   } else {
-                    last.open = Math.round(Number(data.open));
-                    last.high = Math.max(last.open, Math.round(Number(data.high || liveP)), liveP);
-                    last.low = Math.min(last.open, Math.round(Number(data.low || liveP)), liveP);
+                    last.open = dOpen;
+                    last.high = Math.max(last.open, dHigh, liveP);
+                    last.low = Math.min(last.open, dLow, liveP);
                     last.close = liveP;
+                    if (stockMode && Number(data.volume) > 0) last.volume = Math.max(last.volume, Number(data.volume));
                   }
                 } else if (!bars._isRealHistory) {
                   last.close = liveP;
@@ -1194,12 +1374,12 @@
                 }
               }
             });
-            state.live.sessionHigh = Number(data.high || liveP);
-            state.live.sessionLow = Number(data.low || liveP);
+            state.live.sessionHigh = roundForSymbol(Number(data.high || liveP), expectedContract);
+            state.live.sessionLow = roundForSymbol(Number(data.low || liveP), expectedContract);
           }
           state.live.connectedLive = true;
-          state.live.statusText = `已連線即時報價 (${data.source || 'TAIFEX MIS 代理'})`;
-          applyLiveTick(price, Number(data.tickVol || 3), {
+          state.live.statusText = `已連線即時報價 (${data.source || (stockMode ? 'TWSE MIS' : 'TAIFEX MIS 代理')})`;
+          applyLiveTick(price, Number(data.tickVol || 1), {
             refPrice: Number(data.refPrice || state.live.refPrice),
             open: Number(data.open || state.live.sessionOpen),
             high: Number(data.high || price),
@@ -1209,10 +1389,10 @@
             bids: data.bids,
             asks: data.asks
           });
-          if (isTest) showToast('即時報價 API 連線成功！最新價：' + fmtNum(price));
+          if (isTest) showToast('即時報價 API 連線成功！最新價：' + fmtPrice(price, expectedContract));
           return true;
         } catch (err) {
-          state.live.connectedLive = false;
+          if (state.contract === expectedContract) state.live.connectedLive = false;
           if (isTest) {
             showToast('無法連線至該 API（已維持基準即時模擬串流）');
           }
@@ -1222,7 +1402,16 @@
 
       function stepSimulatedTick() {
         if (state.live.paused) return;
-        const cfg = CONTRACTS[state.contract];
+        const cfg = getContractMeta(state.contract);
+        if (cfg.isStock) {
+          const tick = getStockTickSize(state.live.lastPrice);
+          const pull = (cfg.basePrice - state.live.lastPrice) * 0.06;
+          const steps = Math.round((Math.random() - 0.5) * 2 + pull / Math.max(0.01, tick));
+          const nextPrice = roundForSymbol(Math.max(tick, state.live.lastPrice + steps * tick));
+          const volDelta = Math.round(1 + Math.random() * 8);
+          applyLiveTick(nextPrice, volDelta);
+          return;
+        }
         // Mean-reverting realistic futures tick (-6 to +6 pts, bias slightly toward basePrice)
         const pull = (cfg.basePrice - state.live.lastPrice) * 0.04;
         const delta = Math.round((Math.random() - 0.5) * 9 + pull);
@@ -1579,6 +1768,344 @@
         }
       }
 
+      function rememberCustomStock(code, name, exchange, basePrice) {
+        if (!code || STOCK_DIRECTORY[code]) return;
+        const idx = state.customStocks.findIndex(s => s.code === code);
+        const entry = { code, name: name || code, exchange: exchange || '上市', basePrice: roundForSymbol(basePrice || 100, 'STK:' + code) };
+        if (idx >= 0) state.customStocks[idx] = Object.assign(state.customStocks[idx], entry);
+        else state.customStocks.unshift(entry);
+        state.customStocks = state.customStocks.slice(0, 20);
+        try {
+          localStorage.setItem('txf_wb_custom_stocks', JSON.stringify(state.customStocks));
+        } catch (e) {}
+        renderStockPresetDropdown();
+      }
+
+      function renderStockPresetDropdown() {
+        const sel = document.getElementById('stockPresetSelect');
+        if (!sel) return;
+        const allItems = [...STOCK_PRESETS];
+        state.customStocks.forEach(cs => {
+          if (!allItems.some(p => p.code === cs.code)) allItems.push(cs);
+        });
+        sel.innerHTML = '';
+        allItems.forEach(item => {
+          const opt = document.createElement('option');
+          opt.value = item.code;
+          const liveName = (state.stockMeta[item.code] && state.stockMeta[item.code].name) || item.name;
+          opt.textContent = `${item.code} ${liveName}${item.exchange === '上櫃' ? ' (櫃)' : ''}`;
+          sel.appendChild(opt);
+        });
+        if (!allItems.some(p => p.code === state.stockSymbol)) {
+          const opt = document.createElement('option');
+          opt.value = state.stockSymbol;
+          opt.textContent = `${state.stockSymbol} ${(state.stockMeta[state.stockSymbol]?.name) || state.stockSymbol}`;
+          sel.appendChild(opt);
+        }
+        sel.value = state.stockSymbol;
+      }
+
+      async function loadRealStockData(contractKey) {
+        const code = getStockCodeFromKey(contractKey);
+        if (!code) return false;
+        const existingStore = state.dataStore[contractKey];
+        if (existingStore && existingStore['1d'] && existingStore['1d']._isRealHistory && existingStore['5m'] && existingStore['5m']._isRealHistory) {
+          return true;
+        }
+        try {
+          const [res5m, res60m, res1d, resQuote] = await Promise.all([
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=5m`, { cache: 'default' }).catch(() => null),
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=60m`, { cache: 'default' }).catch(() => null),
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=1d`, { cache: 'default' }).catch(() => null),
+            fetch(`/api/stock-quote?symbol=${encodeURIComponent(code)}`, { cache: 'no-store' }).catch(() => null)
+          ]);
+
+          const store = state.dataStore[contractKey] || (state.dataStore[contractKey] = {});
+          let stockName = (state.stockMeta[code]?.name) || (STOCK_DIRECTORY[code]?.name) || code;
+          let exchange = (state.stockMeta[code]?.exchange) || (STOCK_DIRECTORY[code]?.exchange) || '上市';
+          let loadedAny = false;
+
+          const toIntradayBars = (rows, exLabel) => rows.map(r => {
+            const ts = r[0] * 60000;
+            const tw = getTaiwanParts(ts);
+            return {
+              ts,
+              dateStr: formatDateTW(ts),
+              weekday: WEEKDAYS[tw.dow],
+              timeStr: formatTimeTW(ts),
+              session: exLabel,
+              open: r[1], high: r[2], low: r[3], close: r[4],
+              volume: r[5] || 0
+            };
+          });
+
+          if (res1d && res1d.ok) {
+            const p1d = await res1d.json();
+            if (p1d && Array.isArray(p1d.daily) && p1d.daily.length) {
+              if (p1d.name) stockName = p1d.name;
+              if (p1d.exchange) exchange = p1d.exchange;
+              const dailyBars = p1d.daily.map(r => {
+                const parts = String(r.d).split('-').map(Number);
+                const ts = Date.UTC(parts[0], parts[1] - 1, parts[2]) - TW_OFFSET_MS;
+                const tw = getTaiwanParts(ts);
+                return {
+                  ts,
+                  dateStr: r.d,
+                  weekday: WEEKDAYS[tw.dow],
+                  timeStr: '09:00',
+                  session: exchange,
+                  open: r.o, high: r.h, low: r.l, close: r.c,
+                  volume: Math.round(r.v || 0)
+                };
+              });
+              dailyBars._isRealHistory = true;
+              store['1d'] = dailyBars;
+              store['1w'] = buildAggregatedBars(dailyBars, '1w');
+              store['1M'] = buildAggregatedBars(dailyBars, '1M');
+              loadedAny = true;
+            }
+          }
+
+          if (res60m && res60m.ok) {
+            const p60 = await res60m.json();
+            if (p60 && Array.isArray(p60.bars) && p60.bars.length) {
+              if (p60.exchange) exchange = p60.exchange;
+              const b60 = toIntradayBars(p60.bars, exchange);
+              b60._isRealHistory = true;
+              store['60m'] = b60;
+              loadedAny = true;
+            }
+          }
+
+          if (res5m && res5m.ok) {
+            const p5 = await res5m.json();
+            if (p5 && Array.isArray(p5.bars) && p5.bars.length) {
+              if (p5.exchange) exchange = p5.exchange;
+              const b5 = toIntradayBars(p5.bars, exchange);
+              b5._isRealHistory = true;
+              store['5m'] = b5;
+              if (!store['60m'] || !store['60m']._isRealHistory) {
+                store['60m'] = buildAggregatedBars(b5, '60m');
+              }
+              loadedAny = true;
+            }
+          }
+
+          let quotePayload = null;
+          if (resQuote && resQuote.ok) {
+            quotePayload = await resQuote.json().catch(() => null);
+            if (quotePayload && quotePayload.price) {
+              stockName = quotePayload.name || stockName;
+              exchange = quotePayload.exchange || exchange;
+              loadedAny = true;
+            }
+          }
+
+          if (!loadedAny) {
+            if (state.contract === contractKey) {
+              showToast(`查無台股代號 ${code} 的即時或歷史資料`);
+            }
+            return false;
+          }
+
+          const refList = store['1d'] || store['60m'] || store['5m'];
+          const latestBar = refList && refList.length ? refList[refList.length - 1] : null;
+          const prevBar = refList && refList.length > 1 ? refList[refList.length - 2] : latestBar;
+          const baseP = quotePayload?.price || latestBar?.close || 100;
+
+          state.stockMeta[code] = {
+            name: stockName,
+            exchange,
+            basePrice: roundForSymbol(baseP, contractKey),
+            refPrice: roundForSymbol(quotePayload?.refPrice || prevBar?.close || baseP, contractKey)
+          };
+          rememberCustomStock(code, stockName, exchange, baseP);
+
+          if (state.contract === contractKey) {
+            if (quotePayload && quotePayload.price) {
+              state.live.mode = 'proxy';
+              state.live.connectedLive = true;
+              state.live.statusText = `已連線即時報價 (${quotePayload.source || 'TWSE MIS'})`;
+              applyLiveTick(quotePayload.price, Number(quotePayload.tickVol || 1), {
+                refPrice: Number(quotePayload.refPrice || state.stockMeta[code].refPrice),
+                open: Number(quotePayload.open || quotePayload.price),
+                high: Number(quotePayload.high || quotePayload.price),
+                low: Number(quotePayload.low || quotePayload.price),
+                totalVol: Number(quotePayload.volume || 0),
+                quoteTime: quotePayload.time || '',
+                bids: quotePayload.bids,
+                asks: quotePayload.asks
+              });
+            } else if (latestBar) {
+              state.live.lastPrice = latestBar.close;
+              state.live.prevTickPrice = latestBar.close;
+              state.live.refPrice = state.stockMeta[code].refPrice;
+              state.live.sessionOpen = latestBar.open;
+              state.live.sessionHigh = latestBar.high;
+              state.live.sessionLow = latestBar.low;
+              state.live.sessionVol = latestBar.volume;
+              buildOrderBookFromPrice(latestBar.close);
+              updateLiveTickerUI();
+              renderAllPanes();
+              updateDataWindowFromActivePane();
+            }
+            renderSparkline();
+            updateHeaderAndFooter();
+            const dBars = store['1d'];
+            if (dBars && dBars.length) {
+              showToast(`已載入 ${code} ${stockName}（${exchange} · ${dBars[0].dateStr} ~ ${dBars[dBars.length - 1].dateStr}）`);
+            }
+          }
+          return true;
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function snapshotCurrentLive() {
+        state.liveByContract[state.contract] = {
+          lastPrice: state.live.lastPrice,
+          prevTickPrice: state.live.prevTickPrice,
+          refPrice: state.live.refPrice,
+          sessionOpen: state.live.sessionOpen,
+          sessionHigh: state.live.sessionHigh,
+          sessionLow: state.live.sessionLow,
+          sessionVol: state.live.sessionVol,
+          bids: state.live.bids,
+          asks: state.live.asks,
+          lastUpdateStr: state.live.lastUpdateStr,
+          statusText: state.live.statusText,
+          connectedLive: state.live.connectedLive,
+          lastQuoteTime: state.live.lastQuoteTime || ''
+        };
+      }
+
+      function restoreOrInitLiveForContract(contractKey) {
+        const snap = state.liveByContract[contractKey];
+        const cfg = getContractMeta(contractKey);
+        if (snap) {
+          Object.assign(state.live, snap);
+        } else {
+          const bars = getBars(contractKey, state.panes[state.activePaneId]?.tf || '1d');
+          const last = bars && bars.length ? bars[bars.length - 1] : null;
+          const prev = bars && bars.length > 1 ? bars[bars.length - 2] : last;
+          state.live.lastPrice = last ? last.close : cfg.basePrice;
+          state.live.prevTickPrice = state.live.lastPrice;
+          state.live.refPrice = prev ? prev.close : cfg.refPrice;
+          state.live.sessionOpen = last ? last.open : cfg.basePrice;
+          state.live.sessionHigh = last ? last.high : cfg.basePrice;
+          state.live.sessionLow = last ? last.low : cfg.basePrice;
+          state.live.sessionVol = last ? last.volume : 1200;
+          state.live.connectedLive = false;
+          state.live.lastQuoteTime = '';
+          state.live.statusText = `即時模擬串流（基準：${cfg.code} ${fmtPrice(state.live.lastPrice, contractKey)}）`;
+          buildOrderBookFromPrice(state.live.lastPrice);
+        }
+      }
+
+      function updateModeButtonsUI() {
+        const isStock = isStockMode();
+        const btnFut = document.getElementById('btnModeFutures');
+        const btnStk = document.getElementById('btnModeStock');
+        const badge = document.getElementById('hdrLogoBadge');
+        const title = document.getElementById('hdrLogoTitle');
+        const futSel = document.getElementById('contractSelect');
+        const stkWrap = document.getElementById('stockSelectorWrap');
+
+        if (isStock) {
+          btnFut.className = 'px-2.5 py-0.5 rounded text-[11px] font-semibold text-amber-300 hover:bg-amber-500/15 transition';
+          btnStk.className = 'px-2.5 py-0.5 rounded text-[11px] font-bold bg-sky-400 text-slate-950 shadow-sm transition';
+          badge.textContent = 'TW';
+          badge.className = 'inline-flex items-center justify-center w-6 h-6 rounded bg-sky-400/15 border border-sky-400/50 text-sky-300 font-bold text-[11px]';
+          title.textContent = '台股即時';
+          futSel.classList.add('hidden');
+          stkWrap.classList.remove('hidden');
+          stkWrap.classList.add('flex');
+        } else {
+          btnFut.className = 'px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-400 text-slate-950 shadow-sm transition';
+          btnStk.className = 'px-2.5 py-0.5 rounded text-[11px] font-semibold text-sky-300 hover:bg-sky-500/15 transition';
+          badge.textContent = 'TX';
+          badge.className = 'inline-flex items-center justify-center w-6 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-[11px]';
+          title.textContent = '台指即時';
+          futSel.classList.remove('hidden');
+          stkWrap.classList.add('hidden');
+          stkWrap.classList.remove('flex');
+        }
+      }
+
+      function switchMarketMode(mode) {
+        if (state.market === mode) return;
+        if (state.replay.active) exitReplayMode();
+        snapshotCurrentLive();
+        hideLinePopover();
+        state.selectedDrawing = null;
+        state.market = mode;
+        state.contract = mode === 'stock' ? ('STK:' + state.stockSymbol) : state.futuresContract;
+        if (window.location.hash !== (mode === 'stock' ? '#stock' : '#futures')) {
+          try { history.replaceState(null, '', mode === 'stock' ? '#stock' : window.location.pathname + window.location.search); } catch (e) {}
+        }
+
+        updateModeButtonsUI();
+        renderStockPresetDropdown();
+        state.panes.forEach(p => { p.rightOffset = 0; p.hoverIndex = null; p.hoverY = null; });
+        restoreOrInitLiveForContract(state.contract);
+        updateLiveTickerUI();
+        renderAllPanes();
+        renderSparkline();
+        updateHeaderAndFooter();
+        updateDataWindowFromActivePane();
+
+        const cfg = getContractMeta(state.contract);
+        showToast(mode === 'stock' ? `已切換至台股模式：${cfg.code} ${cfg.name}` : `已切換至期貨模式：${cfg.name}`);
+
+        if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
+          if (mode === 'stock') {
+            loadRealStockData(state.contract);
+          } else {
+            loadRealIntraday(state.contract);
+            loadRealHistory(state.contract);
+            pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`, false, state.contract);
+          }
+        }
+      }
+
+      function switchStockSymbol(rawCode) {
+        const clean = String(rawCode || '').trim().toUpperCase().replace(/\.(TW|TWO)$/i, '').replace(/[^A-Z0-9]/g, '');
+        if (!clean || clean.length < 2) {
+          showToast('請輸入有效的台股代號（例如 2330、0050、8069）');
+          return;
+        }
+        if (state.replay.active) exitReplayMode();
+        snapshotCurrentLive();
+        hideLinePopover();
+        state.selectedDrawing = null;
+        state.stockSymbol = clean;
+        try { localStorage.setItem('txf_wb_last_stock', clean); } catch (e) {}
+        if (state.market !== 'stock') {
+          state.market = 'stock';
+          updateModeButtonsUI();
+        }
+        state.contract = 'STK:' + clean;
+        renderStockPresetDropdown();
+        const codeInput = document.getElementById('stockCodeInput');
+        if (codeInput) codeInput.value = '';
+
+        state.panes.forEach(p => { p.rightOffset = 0; p.hoverIndex = null; p.hoverY = null; });
+        restoreOrInitLiveForContract(state.contract);
+        updateLiveTickerUI();
+        renderAllPanes();
+        renderSparkline();
+        updateHeaderAndFooter();
+        updateDataWindowFromActivePane();
+
+        if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
+          loadRealStockData(state.contract);
+        } else {
+          const cfg = getContractMeta(state.contract);
+          showToast(`已切換台股：${cfg.code} ${cfg.name}`);
+        }
+      }
+
       function startLiveEngine() {
         if (state.live.timer) {
           clearInterval(state.live.timer);
@@ -1586,20 +2113,25 @@
         }
         const runTick = async () => {
           if (state.live.paused) return;
+          const activeContract = state.contract;
           if (state.live.mode === 'proxy') {
-            const ok = await pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`);
-            if (!ok) {
+            const url = isStockMode()
+              ? `/api/stock-quote?symbol=${encodeURIComponent(state.stockSymbol)}`
+              : `/api/quote?symbol=${encodeURIComponent(activeContract)}&session=${state.live.session}`;
+            const ok = await pollLiveEndpoint(url, false, activeContract);
+            if (!ok && state.contract === activeContract) {
               state.live.statusText = '代理未回應 · 自動降級模擬即時串流';
               stepSimulatedTick();
             }
           } else if (state.live.mode === 'custom' && state.live.customUrl.startsWith('https://')) {
-            const ok = await pollLiveEndpoint(state.live.customUrl);
-            if (!ok) {
+            const ok = await pollLiveEndpoint(state.live.customUrl, false, activeContract);
+            if (!ok && state.contract === activeContract) {
               state.live.statusText = '自訂 API 未回應 · 模擬即時串流中';
               stepSimulatedTick();
             }
           } else {
-            state.live.statusText = `即時模擬串流（基準：期交所 ${fmtNum(CONTRACTS[state.contract].basePrice)}）`;
+            const cfg = getContractMeta(activeContract);
+            state.live.statusText = `即時模擬串流（基準：${cfg.code} ${fmtPrice(cfg.basePrice, activeContract)}）`;
             stepSimulatedTick();
           }
         };
@@ -1608,7 +2140,7 @@
 
       function updateLiveTickerUI() {
         const live = state.live;
-        const chg = live.lastPrice - live.refPrice;
+        const chg = roundForSymbol(live.lastPrice - live.refPrice);
         const pct = live.refPrice ? (chg / live.refPrice) * 100 : 0;
         const isUp = chg > 0;
         const isDown = chg < 0;
@@ -1616,7 +2148,7 @@
         const arrow = isUp ? '▲' : (isDown ? '▼' : '—');
 
         const priceEl = document.getElementById('liveLastPrice');
-        priceEl.textContent = fmtNum(live.lastPrice);
+        priceEl.textContent = fmtPrice(live.lastPrice);
         priceEl.className = `tabular text-[16px] font-bold px-1.5 py-0.5 rounded ${colorCls}`;
         if (live.lastPrice > live.prevTickPrice) {
           priceEl.classList.remove('flash-down');
@@ -1629,16 +2161,22 @@
         }
 
         const chgEl = document.getElementById('liveChangeBadge');
-        chgEl.textContent = `${arrow} ${Math.abs(chg)} (${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
+        chgEl.textContent = `${arrow} ${fmtPrice(Math.abs(chg))} (${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
         chgEl.className = `tabular text-[12px] font-semibold ${colorCls}`;
 
         if (live.bids[0]) {
-          document.getElementById('liveBid1').textContent = fmtNum(live.bids[0].price);
+          document.getElementById('liveBid1').textContent = fmtPrice(live.bids[0].price);
           document.getElementById('liveBid1Vol').textContent = `(${live.bids[0].vol})`;
+        } else {
+          document.getElementById('liveBid1').textContent = '—';
+          document.getElementById('liveBid1Vol').textContent = '';
         }
         if (live.asks[0]) {
-          document.getElementById('liveAsk1').textContent = fmtNum(live.asks[0].price);
+          document.getElementById('liveAsk1').textContent = fmtPrice(live.asks[0].price);
           document.getElementById('liveAsk1Vol').textContent = `(${live.asks[0].vol})`;
+        } else {
+          document.getElementById('liveAsk1').textContent = '—';
+          document.getElementById('liveAsk1Vol').textContent = '';
         }
 
         document.getElementById('liveTimeStamp').textContent = live.lastUpdateStr;
@@ -1646,12 +2184,19 @@
         document.getElementById('modalLastUpdate').textContent = live.lastUpdateStr;
         document.getElementById('modalLiveStatus').textContent = live.paused ? '已暫停' : live.statusText;
 
+        const cfg = getContractMeta(state.contract);
         const sessionBadge = document.getElementById('tickerSessionBadge');
-        sessionBadge.textContent = live.session === 'day' ? '日盤' : '夜盤';
+        if (cfg.isStock) {
+          sessionBadge.textContent = `${cfg.exchange}現貨`;
+          sessionBadge.className = 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40';
+        } else {
+          sessionBadge.textContent = live.session === 'day' ? '日盤' : '夜盤';
+          sessionBadge.className = 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40';
+        }
 
         // Render 5-level order book
         const obEl = document.getElementById('dwOrderBook');
-        if (state.orderBookOpen && live.bids.length && live.asks.length) {
+        if (state.orderBookOpen && (live.bids.length || live.asks.length)) {
           const maxVol = Math.max(...live.bids.map(b => b.vol), ...live.asks.map(a => a.vol), 1);
           let html = '<div class="grid grid-cols-4 text-[9.5px] text-[var(--text-dim)] pb-0.5"><span>買量</span><span class="text-right pr-1">買價</span><span class="pl-1">賣價</span><span class="text-right">賣量</span></div>';
           const rows = Math.max(live.bids.length, live.asks.length);
@@ -1663,12 +2208,14 @@
             html += `
               <div class="grid grid-cols-4 items-center py-0.5 relative">
                 <div class="relative">${b ? `<div class="absolute inset-y-0 left-0 bg-red-500/20 rounded-r" style="width:${bw}%"></div><span class="relative z-10 text-red-400">${b.vol}</span>` : '<span class="text-[var(--text-dim)]">—</span>'}</div>
-                <div class="text-right pr-1 font-medium text-red-400">${b ? fmtNum(b.price) : '—'}</div>
-                <div class="pl-1 font-medium text-emerald-400">${a ? fmtNum(a.price) : '—'}</div>
+                <div class="text-right pr-1 font-medium text-red-400">${b ? fmtPrice(b.price) : '—'}</div>
+                <div class="pl-1 font-medium text-emerald-400">${a ? fmtPrice(a.price) : '—'}</div>
                 <div class="relative text-right">${a ? `<div class="absolute inset-y-0 right-0 bg-emerald-500/20 rounded-l" style="width:${aw}%"></div><span class="relative z-10 text-emerald-400">${a.vol}</span>` : '<span class="text-[var(--text-dim)]">—</span>'}</div>
               </div>`;
           }
           obEl.innerHTML = html;
+        } else if (state.orderBookOpen) {
+          obEl.innerHTML = '<div class="text-[10px] text-[var(--text-dim)] py-1">盤後／目前無五檔委託資料</div>';
         }
       }
 
@@ -1784,10 +2331,25 @@
       // ============================================================
       // 7. HIGH-DPI CANVAS CHART RENDERER
       // ============================================================
+      function getPaneDrawingsList(paneId, contractKey = state.contract) {
+        if (!state.paneDrawings[contractKey]) state.paneDrawings[contractKey] = {};
+        if (!Array.isArray(state.paneDrawings[contractKey][paneId])) {
+          state.paneDrawings[contractKey][paneId] = [];
+        }
+        return state.paneDrawings[contractKey][paneId];
+      }
+
+      function getSharedDrawingsList(contractKey = state.contract) {
+        if (!Array.isArray(state.sharedDrawings[contractKey])) {
+          state.sharedDrawings[contractKey] = [];
+        }
+        return state.sharedDrawings[contractKey];
+      }
+
       function getPaneDrawings(pane) {
-        const list = [...pane.drawings];
+        const list = [...getPaneDrawingsList(pane.id)];
         if (state.drawSync) {
-          list.push(...(state.sharedDrawings[state.contract] || []));
+          list.push(...getSharedDrawingsList());
         }
         return list;
       }
@@ -1863,7 +2425,8 @@
             }
           }
         });
-        if (maxP <= minP) { maxP += 50; minP -= 50; }
+        const flatPad = maxP < 500 ? Math.max(0.5, maxP * 0.02) : 50;
+        if (maxP <= minP) { maxP += flatPad; minP -= flatPad; }
         const padP = (maxP - minP) * 0.08;
         const yMax = maxP + padP;
         const yMin = minP - padP;
@@ -1877,12 +2440,13 @@
         pane._geom = { m, startIdx, endIdx, vis, stepX, xOf, yOf, priceOf, yMin, yMax, barsLen: bars.length };
 
         // Watermark
+        const activeMeta = getContractMeta(state.contract);
         ctx.save();
         ctx.fillStyle = isDark ? 'rgba(148,163,184,0.055)' : 'rgba(15,23,42,0.045)';
         ctx.font = `700 ${Math.min(34, Math.max(18, Math.floor(m.plotW / 18)))}px Inter, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${state.contract} 台指即時`, m.padLeft + m.plotW / 2, m.padTop + m.mainH / 2);
+        ctx.fillText(activeMeta.isStock ? `${activeMeta.code} ${activeMeta.name}` : `${state.contract} 台指即時`, m.padLeft + m.plotW / 2, m.padTop + m.mainH / 2);
         ctx.restore();
 
         // Grid & Right Price Axis
@@ -1902,7 +2466,7 @@
             ctx.stroke();
           }
           ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
-          ctx.fillText(Math.round(val).toLocaleString('en-US'), m.padLeft + m.plotW + 6, y);
+          ctx.fillText(fmtPrice(roundForSymbol(val)), m.padLeft + m.plotW + 6, y);
         }
 
         // Vertical time grid & bottom labels
@@ -1977,14 +2541,14 @@
         ctx.fillStyle = '#ef4444';
         ctx.textAlign = hx > m.padLeft + m.plotW - 55 ? 'right' : 'left';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(`▼ ${fmtNum(slice[maxBarIdx].high)}`, hx + (hx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.max(m.padTop + 12, hy - 2));
+        ctx.fillText(`▼ ${fmtPrice(slice[maxBarIdx].high)}`, hx + (hx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.max(m.padTop + 12, hy - 2));
 
         const lx = xOf(minBarIdx);
         const ly = yOf(slice[minBarIdx].low);
         ctx.fillStyle = isDark ? '#22c55e' : '#16a34a';
         ctx.textAlign = lx > m.padLeft + m.plotW - 55 ? 'right' : 'left';
         ctx.textBaseline = 'top';
-        ctx.fillText(`▲ ${fmtNum(slice[minBarIdx].low)}`, lx + (lx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.min(m.padTop + m.mainH - 12, ly + 2));
+        ctx.fillText(`▲ ${fmtPrice(slice[minBarIdx].low)}`, lx + (lx > m.padLeft + m.plotW - 55 ? -4 : 4), Math.min(m.padTop + m.mainH - 12, ly + 2));
 
         // Draw SMA lines
         smaResults.forEach(sr => {
@@ -2048,7 +2612,7 @@
             ctx.font = '700 11px Inter, monospace';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText(fmtNum(lp), m.padLeft + m.plotW + 5, lyLive);
+            ctx.fillText(fmtPrice(lp), m.padLeft + m.plotW + 5, lyLive);
           }
         }
 
@@ -2075,7 +2639,7 @@
               ctx.font = '700 10px Inter, monospace';
               ctx.textAlign = 'left';
               ctx.textBaseline = 'middle';
-              ctx.fillText(fmtNum(Math.round(d.price)), m.padLeft + m.plotW + 5, y);
+              ctx.fillText(fmtPrice(roundForSymbol(d.price)), m.padLeft + m.plotW + 5, y);
             }
           } else if (d.type === 'upArrow' || d.type === 'downArrow') {
             const idx = bars.findIndex(b => b.ts >= d.ts);
@@ -2194,14 +2758,14 @@
 
           // Price axis crosshair label
           if (cy >= m.padTop && cy <= m.padTop + m.mainH) {
-            const pVal = Math.round(priceOf(cy));
+            const pVal = roundForSymbol(priceOf(cy));
             ctx.fillStyle = '#334155';
             ctx.fillRect(m.padLeft + m.plotW + 1, cy - 8, m.padRight - 2, 16);
             ctx.fillStyle = '#f8fafc';
             ctx.font = '600 10.5px Inter, monospace';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText(fmtNum(pVal), m.padLeft + m.plotW + 5, cy);
+            ctx.fillText(fmtPrice(pVal), m.padLeft + m.plotW + 5, cy);
           }
         }
       }
@@ -2257,7 +2821,7 @@
           const bars = getVisibleBars(pane);
           const localIdx = Math.max(0, Math.min(g.vis - 1, Math.floor((x - g.m.padLeft) / g.stepX)));
           const barIdx = g.startIdx + localIdx;
-          const price = Math.round(g.priceOf(y));
+          const price = roundForSymbol(g.priceOf(y));
 
           if (state.activeTool === 'resLine' || state.activeTool === 'supLine') {
             const drawing = {
@@ -2268,7 +2832,7 @@
             };
             addDrawing(paneId, drawing, true);
             setActiveTool('select');
-            showToast(`已繪製${drawing.type === 'resLine' ? '壓力線' : '支撐線'} @ ${fmtNum(price)}`);
+            showToast(`已繪製${drawing.type === 'resLine' ? '壓力線' : '支撐線'} @ ${fmtPrice(price)}`);
             return;
           }
 
@@ -2382,7 +2946,7 @@
               ts1: ds.ts1,
               p1: ds.p1,
               ts2: bars[barIdx]?.ts || ds.ts1,
-              p2: Math.round(g.priceOf(y)),
+              p2: roundForSymbol(g.priceOf(y)),
               color: ds.mode === 'drawBox' ? '#22c55e' : '#ef4444'
             };
             addDrawing(paneId, drawing, true);
@@ -2404,10 +2968,11 @@
 
       function addDrawing(paneId, drawing, syncable) {
         if (syncable && state.drawSync) {
-          state.sharedDrawings[state.contract].push(drawing);
+          getSharedDrawingsList().push(drawing);
           saveDrawingsToStorage();
         } else {
-          state.panes[paneId].drawings.push(drawing);
+          getPaneDrawingsList(paneId).push(drawing);
+          saveDrawingsToStorage();
         }
         state.selectedDrawing = { paneId, id: drawing.id };
         renderAllPanes();
@@ -2436,8 +3001,12 @@
       }
 
       function deleteDrawingById(id) {
-        state.sharedDrawings[state.contract] = state.sharedDrawings[state.contract].filter(d => d.id !== id);
-        state.panes.forEach(p => { p.drawings = p.drawings.filter(d => d.id !== id); });
+        state.sharedDrawings[state.contract] = getSharedDrawingsList().filter(d => d.id !== id);
+        state.panes.forEach(p => {
+          if (state.paneDrawings[state.contract] && Array.isArray(state.paneDrawings[state.contract][p.id])) {
+            state.paneDrawings[state.contract][p.id] = state.paneDrawings[state.contract][p.id].filter(d => d.id !== id);
+          }
+        });
         state.selectedDrawing = null;
         saveDrawingsToStorage();
         hideLinePopover();
@@ -2447,7 +3016,9 @@
       function openLinePopover(drawing, clientX, clientY) {
         const pop = document.getElementById('linePricePopover');
         document.getElementById('linePopTitle').textContent = drawing.type === 'resLine' ? '編輯壓力線價格' : '編輯支撐線價格';
-        document.getElementById('linePriceInput').value = Math.round(drawing.price);
+        const input = document.getElementById('linePriceInput');
+        input.step = isStockMode() ? '0.01' : '1';
+        input.value = roundForSymbol(drawing.price);
         pop.dataset.drawingId = drawing.id;
         pop.style.left = Math.min(window.innerWidth - 220, Math.max(12, clientX + 10)) + 'px';
         pop.style.top = Math.min(window.innerHeight - 120, Math.max(50, clientY - 20)) + 'px';
@@ -2472,7 +3043,7 @@
         const prev = idx > 0 ? bars[idx - 1] : b;
         const chg = b.close - prev.close;
         const chgPct = prev.close ? (chg / prev.close) * 100 : 0;
-        const range = Math.max(1, b.high - b.low);
+        const range = Math.max(0.0001, b.high - b.low);
         const bodyPct = (Math.abs(b.close - b.open) / range) * 100;
         const isLast = idx === bars.length - 1 && !state.replay.active;
 
@@ -2497,10 +3068,10 @@
         document.getElementById('dwBodyPct').textContent = `${bodyPct.toFixed(1)}%`;
 
         // Also update top bar active candle OHLCV
-        document.getElementById('barO').textContent = fmtNum(b.open);
-        document.getElementById('barH').textContent = fmtNum(b.high);
-        document.getElementById('barL').textContent = fmtNum(b.low);
-        document.getElementById('barC').textContent = fmtNum(b.close);
+        document.getElementById('barO').textContent = fmtPrice(b.open);
+        document.getElementById('barH').textContent = fmtPrice(b.high);
+        document.getElementById('barL').textContent = fmtPrice(b.low);
+        document.getElementById('barC').textContent = fmtPrice(b.close);
         document.getElementById('barV').textContent = fmtNum(b.volume);
 
         // SMA rows in Data Window
@@ -2518,18 +3089,20 @@
         });
         smaEl.innerHTML = smaHtml || '<div class="text-[var(--text-dim)]">未啟用均線</div>';
 
-        const cfg = CONTRACTS[state.contract];
+        const cfg = getContractMeta(state.contract);
         document.getElementById('dwRange').textContent = `${bars[0].dateStr} ↓ ${bars[bars.length - 1].dateStr}`;
-        document.getElementById('dwBarCount').textContent = `${bars.length} 根K棒 · 每點 NT$${cfg.multiplier}`;
+        document.getElementById('dwBarCount').textContent = cfg.isStock
+          ? `${bars.length} 根K棒 · 單位：張 (1,000股)`
+          : `${bars.length} 根K棒 · 每點 NT$${cfg.multiplier}`;
       }
 
       function updateHeaderAndFooter() {
-        const cfg = CONTRACTS[state.contract];
+        const cfg = getContractMeta(state.contract);
         const pane = state.panes[state.activePaneId];
         const tfObj = TIMEFRAMES.find(t => t.id === pane.tf) || TIMEFRAMES[1];
         const bars = getVisibleBars(pane);
 
-        document.getElementById('tickerName').textContent = cfg.name;
+        document.getElementById('tickerName').textContent = cfg.isStock ? `${cfg.code} ${cfg.name}` : cfg.name;
         document.getElementById('tickerTfBadge').textContent = tfObj.full;
         document.getElementById('visibleBarsLabel').textContent = `${pane.visibleCount} 根`;
 
@@ -2711,14 +3284,28 @@
 
       // Wire up all DOM listeners
       function bindEvents() {
-        // Header selects
+        // Header selects & mode switchers
+        document.getElementById('btnModeFutures').addEventListener('click', () => switchMarketMode('futures'));
+        document.getElementById('btnModeStock').addEventListener('click', () => switchMarketMode('stock'));
+        document.getElementById('stockPresetSelect').addEventListener('change', (e) => {
+          switchStockSymbol(e.target.value);
+        });
+        document.getElementById('btnLoadStock').addEventListener('click', () => {
+          switchStockSymbol(document.getElementById('stockCodeInput').value);
+        });
+        document.getElementById('stockCodeInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            switchStockSymbol(e.target.value);
+          }
+        });
+
         document.getElementById('contractSelect').addEventListener('change', (e) => {
+          state.futuresContract = e.target.value;
+          if (state.market !== 'futures') return;
           state.contract = e.target.value;
-          const cfg = CONTRACTS[state.contract];
-          state.live.lastPrice = cfg.basePrice;
-          state.live.prevTickPrice = cfg.basePrice;
-          state.live.refPrice = cfg.refPrice;
-          buildOrderBookFromPrice(cfg.basePrice);
+          const cfg = getContractMeta(state.contract);
+          restoreOrInitLiveForContract(state.contract);
           updateLiveTickerUI();
           renderAllPanes();
           renderSparkline();
@@ -2782,7 +3369,7 @@
         });
         document.getElementById('btnDeleteAll').addEventListener('click', () => {
           state.sharedDrawings[state.contract] = [];
-          state.panes.forEach(p => { p.drawings = []; });
+          state.paneDrawings[state.contract] = {};
           state.selectedDrawing = null;
           saveDrawingsToStorage();
           hideLinePopover();
@@ -2794,9 +3381,9 @@
         document.getElementById('btnCloseLinePop').addEventListener('click', hideLinePopover);
         document.getElementById('btnSaveLinePrice').addEventListener('click', () => {
           const id = document.getElementById('linePricePopover').dataset.drawingId;
-          const val = parseFloat(document.getElementById('linePriceInput').value);
+          const val = roundForSymbol(parseFloat(document.getElementById('linePriceInput').value));
           if (!Number.isFinite(val)) return;
-          const allLists = [state.sharedDrawings[state.contract], ...state.panes.map(p => p.drawings)];
+          const allLists = [getSharedDrawingsList(), ...state.panes.map(p => getPaneDrawingsList(p.id))];
           allLists.forEach(list => {
             const item = list.find(d => d.id === id);
             if (item) item.price = val;
@@ -2944,7 +3531,10 @@
             stepSimulatedTick();
             showToast('基準模擬即時串流運作正常！');
           } else if (mode === 'proxy') {
-            await pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`, true);
+            const url = isStockMode()
+              ? `/api/stock-quote?symbol=${encodeURIComponent(state.stockSymbol)}`
+              : `/api/quote?symbol=${encodeURIComponent(state.contract)}&session=${state.live.session}`;
+            await pollLiveEndpoint(url, true, state.contract);
           } else {
             const u = document.getElementById('customApiUrl').value.trim();
             if (!u.startsWith('https://')) { showToast('請輸入有效的 https:// API 網址'); return; }
@@ -3042,16 +3632,24 @@
       // ============================================================
       function init() {
         loadDrawingsFromStorage();
+        renderStockPresetDropdown();
+        updateModeButtonsUI();
         buildOrderBookFromPrice(state.live.lastPrice);
         bindEvents();
         rebuildPanesDOM();
         updateLiveTickerUI();
 
+        if (window.location.hash === '#stock') {
+          switchMarketMode('stock');
+          startLiveEngine();
+          return;
+        }
+
         // Auto-detect static 5m data, /api/history, and /api/quote when hosted over http/https
         if ((window.location.protocol === 'https:' || window.location.protocol === 'http:') && !window.location.hostname.includes('googleusercontent')) {
           loadRealIntraday(state.contract);
           loadRealHistory(state.contract);
-          pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`).then(ok => {
+          pollLiveEndpoint(`/api/quote?symbol=${state.contract}&session=${state.live.session}`, false, state.contract).then(ok => {
             if (ok) state.live.mode = 'proxy';
             startLiveEngine();
           });
