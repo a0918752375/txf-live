@@ -415,6 +415,7 @@
       <span id="tickerSessionBadge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">夜盤</span>
       <span id="tickerTfBadge" class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-700/60 text-slate-200">60分鐘圖</span>
       <span class="text-[11px] text-slate-400">[開棒時間]</span>
+      <button id="btnTickerStockProfile" type="button" class="hidden px-2 py-0.5 rounded text-[10.5px] font-semibold bg-amber-400/15 text-amber-300 border border-amber-400/45 hover:bg-amber-400/30 transition shrink-0" title="查看這檔股票在做什麼、主要業務與跨族群分類原因">📋 公司在做什麼</button>
 
       <!-- Real-Time Last Price & Change -->
       <div class="flex items-center gap-2 pl-2 border-l border-slate-700/70">
@@ -515,6 +516,17 @@
         <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">資料範圍</div>
         <div id="dwRange" class="tabular text-[11px]">2025-10-01 ↓ 2026-12-02</div>
         <div id="dwBarCount" class="text-[10px] text-[var(--text-muted)] tabular">640 根K棒 · 契約乘數 NT$200/點</div>
+        </div>
+      </div>
+
+      <!-- Stock Company Business & Sector Reasons (Visible in Stock Mode) -->
+      <div id="dwStockProfileSection" data-size-section="profile" class="hidden border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2 space-y-1">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">公司在做什麼</span>
+            <button id="btnOpenStockProfileDw" type="button" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/45 hover:bg-sky-500/35 font-semibold transition">詳情與族群原因 ▸</button>
+          </div>
+          <div id="dwProfilePreview" class="text-[11px] text-[var(--text-main)] leading-snug cursor-pointer hover:text-sky-300 transition" title="點擊展開公司業務介紹與跨族群原因">點此查看產業業務與跨族群原因</div>
         </div>
       </div>
 
@@ -893,6 +905,25 @@
     </div>
   </div>
 
+  <!-- MODAL: STOCK PROFILE & CROSS-SECTOR EXPLANATION -->
+  <div id="modalStockProfile" class="modal-backdrop hidden">
+    <div class="modal-card w-full max-w-2xl max-h-[86vh] flex flex-col p-4 gap-3 text-xs">
+      <div class="flex items-center justify-between pb-2.5 border-b border-[var(--border)] shrink-0">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 id="stockProfileModalTitle" class="font-bold text-base text-sky-300">個股簡介與族群解析</h3>
+          <span id="stockProfileModalBadge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-700/70 text-slate-200"></span>
+          <span id="stockProfileModalMcap" class="text-[11px] text-amber-300 tabular"></span>
+        </div>
+        <button class="modal-close text-lg px-2 text-[var(--text-muted)] hover:text-white">×</button>
+      </div>
+      <div id="stockProfileModalBody" class="flex-1 overflow-y-auto space-y-3 pr-1"></div>
+      <div class="flex items-center justify-between pt-2 border-t border-[var(--border)] shrink-0">
+        <span class="text-[10.5px] text-[var(--text-muted)]">資料來源：公開企業基本資料 ＋ 台股供應鏈與族群分類交叉比對</span>
+        <button class="modal-close px-3.5 py-1.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold">關閉</button>
+      </div>
+    </div>
+  </div>
+
   <!-- UNIFIED SEARCH DROPDOWN (Stock Business Profile + Sectors + Quick Watchlist) -->
   <div id="unifiedSearchDropdown" class="hidden fixed z-[75] w-[min(94vw,580px)] max-h-[76vh] flex flex-col rounded-xl bg-[#111827]/98 backdrop-blur border border-[#334155] shadow-2xl overflow-hidden text-xs">
     <div class="px-3 py-2 border-b border-[var(--border)] bg-[#0f1623] flex items-center justify-between gap-2 shrink-0">
@@ -1227,6 +1258,7 @@
             } catch (e) { return 258; }
           })(),
           serverRankings: {},
+          stockProfiles: {},
           rankTimer: null,
           rankRenderTimer: null,
           rankLastFetchAt: 0,
@@ -2296,6 +2328,16 @@
         const futSel = document.getElementById('contractSelect');
         const stkWrap = document.getElementById('stockSelectorWrap');
 
+        const btnProf = document.getElementById('btnTickerStockProfile');
+        const dwProf = document.getElementById('dwStockProfileSection');
+        if (btnProf) btnProf.classList.toggle('hidden', !isStock);
+        if (dwProf) {
+          dwProf.classList.toggle('hidden', !isStock);
+          if (dwProf.nextElementSibling?.classList.contains('section-resizer')) {
+            dwProf.nextElementSibling.classList.toggle('hidden', !isStock);
+          }
+        }
+
         if (isStock) {
           btnFut.className = 'px-2.5 py-0.5 rounded text-[11px] font-semibold text-amber-300 hover:bg-amber-500/15 transition';
           btnStk.className = 'px-2.5 py-0.5 rounded text-[11px] font-bold bg-sky-400 text-slate-950 shadow-sm transition';
@@ -2853,6 +2895,7 @@
             }
             const metaEl = document.getElementById('sectorMetaCount');
             if (metaEl) metaEl.textContent = `共 ${json.total_groups} 組 · ${json.subgrouped_groups || 0} 組含細分 · ${fmtNum(json.total_stocks)} 檔`;
+            updateStockProfilePreview();
             if (state.sectorBoard.open) {
               renderSectorCategoryTabs();
               renderSectorGroupList();
@@ -3115,6 +3158,246 @@
           if (sub && Array.isArray(sub.codes)) return sub.codes;
         }
         return grp.codes || [];
+      }
+
+      const SUBGROUP_REASON_EXPLANATIONS = {
+        'CoWoS晶圓與封測': '掌握 AI GPU 先進封裝核心製程（CoWoS / 2.5D/3D IC 異質整合或先進封測產能），直接受惠 AI 晶片算力需求擴大。',
+        '濕製程/貼合/點膠與量測設備': '供應半導體先進封裝關鍵機台、濕製程清洗、點膠貼合或光學檢測量測設備，伴隨封裝廠擴產認列資本支出訂單。',
+        '探針卡與測試介面': '專攻高階 IC 晶圓測試（CP）與成品測試（FT）之探針卡、測試座（Socket）與高速介面，單價與毛利隨 AI 晶片腳數增加而提升。',
+        '高階ABF載板與無塵室載具特化': '提供 CoWoS/Chiplet 所需的超大型高層數載板、晶圓傳載載具，或無塵室／廠務特化工程配套。',
+        'COUPE晶圓平台與封裝測試': '參與台積電主導之 COUPE 光電整合平台、SoIC 堆疊與矽光子共同封裝測試環節，屬於 1.6T 次世代高速傳輸核心。',
+        '光收發模組與雷射光源': '研發或代工 400G/800G/1.6T 高速光收發模組、矽光引擎或雷射二極體光源（EML/CW），直接吃下雲端資料中心擴建需求。',
+        'FAU光纖陣列/連接器與封裝結構': '生產光纖陣列（FAU）、MPO 光學連接器、濾光片或高精度光耦合微元件，解決 CPO 模組光路對準與訊號耦合關鍵門檻。',
+        '高速交換器與CPO網通設備': '供應資料中心高階 400G/800G 乙太網路交換器（Switch）或核心網通高速主晶片與機櫃整合。',
+        'AI伺服器ODM組裝': '負責大型雲端業者（CSP）AI 訓練與推論伺服器（如 GB200/NVL 機櫃）之系統設計、整機組裝與測試出貨。',
+        'BBU備援電池與高瓦電源': '供應高瓦數伺服器電源（PSU）、機櫃配電排或 BBU（電池備援電力模組），解決 AI 算力耗電與瞬間斷電備援需求。',
+        '伺服器滑軌與機殼': '製造高承重 AI 伺服器機櫃結構件、滑軌導軌與散熱機殼模組，單櫃重量翻倍直接推升產品單價與含量。',
+        '高速傳輸/連接器與主板': '提供 PCIe Gen5/Gen6、MCIO 高速連接器、Retimer 高速訊號放大或 AI 伺服器多層主板。',
+        '水冷板與CDU機櫃分歧管': '設計製造 AI 晶片專用液冷微通道水冷板（Cold Plate）、快接頭（UQD）與 CDU 冷卻液分配裝置。',
+        '均熱片/導管/熱模組與風扇': '主力於高功率散熱模組（VC 均熱板、熱管、高壓散熱風扇），涵蓋伺服器與高階筆電熱管理。',
+        '液冷機櫃與浸沒式系統': '整合機櫃級液冷系統或浸沒式散熱解決方案，因應新一代 GPU TDP 功耗突破氣冷極限之剛性轉型。',
+        'DRAM/Flash製造與晶圓': '本身擁有記憶體晶圓製造產能（DRAM / NOR / NAND Flash），報價直接反映記憶體景氣循環與 HBM／DDR5 升級。',
+        'NAND/SSD控制IC': '設計製造高速 SSD 主控晶片與 eMMC/UFS 控制 IC，隨企業級 SSD 容量與 Gen5 接口升級受惠。',
+        '記憶體模組與通路': '採購記憶體顆粒後進行模組封裝或全球通路分銷（涵蓋工業電腦、電競及伺服器 DRAM/SSD）。',
+        '記憶體封測': '承接記憶體晶圓（DRAM / NAND）後段封裝與高頻高速測試訂單，直接連動大廠投片與出貨量。',
+        'ABF高階IC載板': '具備高層數、大面積 ABF 載板製程能力，為 AI GPU、高階 CPU 與高速網路晶片必備封裝載體。',
+        'CCL銅箔基板': '核心產品為 PCB 最上游基材「銅箔基板」，M7/M8 高階低損耗配方直接決定 AI 伺服器與 800G 交換器訊號完整度。',
+        'PCB硬板/軟板/HDI': '專精高階多層硬板（OAM/UBB AI 加速卡板）、HDI 或高頻軟板加工製造，屬於 AI 算力硬體關鍵印刷電路板環節。',
+        '銅箔與玻纖上游材料': '供應電解銅箔、低介電（Low-Dk）玻纖布或電子級樹脂，為 CCL 銅箔基板最上游關鍵原材料。',
+        '半導體重組IP與矽智財': '專注矽智財（SIP/eMemory/NRE）授權與先進製程客製化 ASIC 設計服務，毛利率極高且與 AI 自研晶片潮流高度正相關。',
+        'IC設計與高速傳輸': '具備高階數位／類比／高速傳輸（SerDes、USB4、PCIe）IC 研發能力，屬於台股高本益比核心半導體設計族群。',
+        '電源管理與MCU': '研發 PMIC 電源管理 IC 與微控制器（MCU），廣泛應用於伺服器、車用與工控系統。',
+        '晶圓代工': '提供專業積體電路晶圓製造代工服務，涵蓋先進節點至成熟特殊製程。',
+        '矽晶圓與化合物功率半導體': '涵蓋半導體矽晶圓材料製造，或碳化矽（SiC）／氮化鎵（GaN）功率二極體／MOSFET 元件。',
+        '特化氣體/光阻與化學品': '供應半導體先進製程所需的高純度電子級化學品、光阻液、研磨液或特用氣體。',
+        '重電變壓器與配電盤': '核心業務涵蓋高壓電力變壓器、GIS 開關及配電盤，同時受惠台電強韌電網計畫與美國基礎建設／AI 資料中心電力建置。',
+        '高壓電線電纜': '生產特高壓及各級輸配電力電纜與銅線材，為電網汰舊換新及風電併網直接受惠環節。',
+        '綠能儲能/風電/售電': '涉足風力發電、大型儲能案場建置或綠電交易／電力轉換管理系統。',
+        '機器視覺與AI伺服控制': '開發工業機器視覺光學辨識、人形／工業機器人關節驅動與 AI 控制系統整合。',
+        '工業電腦與CNC工具機': '專攻強固型工業電腦（IPC）、智慧工廠控制系統或 CNC 精密加工工具機設備。',
+        '傳動元件與感測減速機': '供應機器人關鍵零件如精密滾珠螺桿、線性滑軌、諧波減速機或扭矩感測器。',
+        '衛星天線/PCB與模組': '製造低軌衛星相位陣列天線、高頻微波板材或地面接收終端組裝模組。',
+        '射頻微波與地面設備': '研發高頻射頻（RF）、PA 功率放大器或衛星地面站發射接收系統。',
+        '光通訊/Wi-Fi 7網通設備': '供應電信／企業級 Wi-Fi 7 路由器、PON 光纖局端設備與高速網通設備。',
+        '軍機飛彈與航電系統': '具備航太零組件認證、軍機維修改裝或國防級航電與飛彈結構件生產實績。',
+        '無人機/船艦與國防整合': '主攻軍用商規無人機開發、光學酬載模組、造艦工程或國防資訊系統整合。',
+        '高階與車載光學鏡頭': '製造手機高倍潛望式鏡頭、車載 ADAS 攝影鏡頭或工業視覺高精密光學元件。',
+        '面板/背光模組與電子紙': '生產 TFT-LCD／MiniLED 背光顯示模組或電子紙（E-Paper）顯示器整合。',
+        '電動車動力/車電與整車': '切入電動車三電系統（馬達、電控、充電）、車用電子或整車／二輪電動車製造。',
+        'AM汽車售後零件': '以外銷歐美為主的售後維修市場（AM）汽車碰撞件、車燈或零件製造商，具匯率與高毛利優勢。',
+        '運動機能與製鞋代工': '為國際運動品牌代工機能服飾、運動鞋或高機能化纖布料，營運看歐美消費與庫存循環。',
+        '資安防護與系統整合': '提供企業及政府端網路資安防護系統、雲端架構及大型資通訊系統整合服務（近年具強勁剛性需求）。',
+        '貨櫃航運': '經營遠洋／近洋貨櫃海運定期航線與海運承攬，運價波動（SCFI）直接牽動單月營收。',
+        '散裝航運': '操作海岬型／巴拿馬型等乾散貨輪，載運鐵礦砂、煤炭與穀物（看 BDI 波羅的海指數）。',
+      };
+
+      function explainSectorMembership(code, m, stockName, officialBiz) {
+        if (SUBGROUP_REASON_EXPLANATIONS[m.sg]) {
+          return SUBGROUP_REASON_EXPLANATIONS[m.sg];
+        }
+        if (m.catName === '官方產業') {
+          return `依據證交所／櫃買中心官方掛牌產業歸類，${stockName} 本業核心產品${officialBiz ? `（「${officialBiz}」）` : ''}主要歸屬於「${m.name}」範疇${m.sg ? `（細分定位：${m.sg}）` : ''}。`;
+        }
+        if (m.catName === '電子細分產業') {
+          return `依據台股電子產業鏈分工，${stockName} 營收主軸屬於「${m.name}」領域${m.sg ? `中的「${m.sg}」` : ''}，反映該細分領域景氣與報價變化。`;
+        }
+        if (m.catName === '概念族群') {
+          return `因${stockName}${officialBiz ? `專注「${officialBiz}」` : '具備相關產品線與技術佈局'}，業務或供應鏈受市場歸類為「${m.name}」題材概念股（常隨該新聞／產業題材同漲同跌）。`;
+        }
+        if (m.catName === '集團股') {
+          return `${stockName} 在股權投資、董監控制或關聯企業體系上屬於「${m.name}」傘下成員，容易在集團作帳或母公司題材發酵時出現連動。`;
+        }
+        if (m.catName === 'ETF分類') {
+          return `屬於「${m.name}」主題型／投資型 ETF${m.sg ? `（細分：${m.sg}）` : ''}，打包追蹤一籃子對應市場與成分股權重表現。`;
+        }
+        return `依「${m.name}${m.sg ? ` · ${m.sg}` : ''}」產業／題材供應鏈定位收錄。`;
+      }
+
+      function updateStockProfilePreview() {
+        const previewEl = document.getElementById('dwProfilePreview');
+        if (!previewEl) return;
+        if (!isStockMode()) return;
+        const code = state.stockSymbol;
+        const cfg = getContractMeta(state.contract);
+        const cached = state.sectorBoard.stockProfiles?.[code];
+        const idxProf = state.sectorBoard.profileIndex?.[code];
+        if (cached && cached.mainBusiness) {
+          previewEl.textContent = `${cached.mainBusiness}`;
+          return;
+        }
+        if (idxProf) {
+          previewEl.textContent = `${idxProf.summary}（共 ${idxProf.memberships.length} 族群）`;
+          return;
+        }
+        previewEl.textContent = `點擊查看 ${code} ${cfg.name} 在做什麼與所屬族群原因`;
+      }
+
+      async function openStockProfileModal(targetCode = '') {
+        const code = targetCode || state.stockSymbol;
+        if (!code || !isStockMode()) return;
+        document.getElementById('modalStockProfile')?.classList.remove('hidden');
+        if (!state.sectorBoard.data) {
+          const body = document.getElementById('stockProfileModalBody');
+          if (body) body.innerHTML = '<div class="p-6 text-center text-[var(--text-muted)]">載入公司定位與族群分析中…</div>';
+          await loadMarketGroupsData();
+        }
+        renderStockProfileModal(code, false);
+
+        if (!state.sectorBoard.stockProfiles[code] && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+          try {
+            const res = await fetch(`/api/stock-profile?symbol=${encodeURIComponent(code)}`, { cache: 'no-store' });
+            if (res.ok) {
+              const prof = await res.json();
+              if (prof && prof.code === code) {
+                state.sectorBoard.stockProfiles[code] = prof;
+                updateStockProfilePreview();
+                const modalEl = document.getElementById('modalStockProfile');
+                if (modalEl && !modalEl.classList.contains('hidden') && modalEl.dataset.code === code) {
+                  renderStockProfileModal(code, modalEl.dataset.showAll === '1');
+                }
+              }
+            }
+          } catch (e) {}
+        }
+      }
+
+      function renderStockProfileModal(code, showAll = false) {
+        const modalEl = document.getElementById('modalStockProfile');
+        const titleEl = document.getElementById('stockProfileModalTitle');
+        const badgeEl = document.getElementById('stockProfileModalBadge');
+        const mcapEl = document.getElementById('stockProfileModalMcap');
+        const bodyEl = document.getElementById('stockProfileModalBody');
+        if (!modalEl || !bodyEl) return;
+
+        modalEl.dataset.code = code;
+        modalEl.dataset.showAll = showAll ? '1' : '0';
+
+        const data = state.sectorBoard.data;
+        const base = data?.stocks?.[code];
+        const stockName = base?.[1] || state.stockMeta?.[code]?.name || code;
+        const exch = base ? (base[2] === 1 ? '上櫃' : '上市') : (state.stockMeta?.[code]?.exchange || '台股');
+        const liveProf = state.sectorBoard.stockProfiles?.[code];
+        const idxProf = state.sectorBoard.profileIndex?.[code] || { summary: '一般上市／上櫃標的', industry: '', roles: [], memberships: [] };
+
+        if (titleEl) titleEl.textContent = `${code} ${stockName}${liveProf?.companyName && liveProf.companyName !== stockName ? `（${liveProf.companyName}）` : ''}`;
+        if (badgeEl) badgeEl.textContent = `${exch}${idxProf.industry ? ` · ${idxProf.industry}` : ''}`;
+
+        let mcapTxt = '';
+        if (liveProf?.marketCap) {
+          const mMillion = parseFloat(String(liveProf.marketCap).replace(/,/g, ''));
+          if (Number.isFinite(mMillion) && mMillion > 0) {
+            const eok = mMillion / 100;
+            mcapTxt = `市值約 ${eok >= 100 ? Math.round(eok).toLocaleString() : eok.toFixed(1)} 億元`;
+          }
+        }
+        if (mcapEl) mcapEl.textContent = mcapTxt;
+
+        const targetWg = getTargetWatchGroup();
+        const isRefPinned = (gId, sg = '') => (targetWg?.groupRefs || []).some(r => r.id === gId && (r.subgroup || '') === (sg || ''));
+        const catLabels = {
+          '熱門核心題材': '熱門題材',
+          '官方產業': '官方產業',
+          '電子細分產業': '電子產業',
+          '概念族群': '概念股',
+          '集團股': '集團股',
+          'ETF分類': 'ETF'
+        };
+
+        const officialBiz = liveProf?.mainBusiness || '';
+        const roleBadges = idxProf.roles.length
+          ? idxProf.roles.map(r => `<span class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-400/40 text-[10.5px] font-medium">${escHtml(r)}</span>`).join('')
+          : `<span class="text-[var(--text-dim)]">一般產業股</span>`;
+
+        const bizDescHtml = officialBiz
+          ? `<div class="space-y-1.5">
+               <div class="text-[12.5px] font-semibold text-amber-300">核心產品與主要經營業務：</div>
+               <div class="text-[12px] text-[var(--text-main)] leading-relaxed bg-[#0c111b] px-3 py-2 rounded-lg border border-[var(--border)]">${escHtml(officialBiz)}</div>
+               <p class="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+                 白話來說，<strong>${escHtml(stockName)}</strong> 掛牌於「<strong>${escHtml(idxProf.industry || liveProf?.industry || exch)}</strong>」，公司主要營收來源就是圍繞在「<strong>${escHtml(officialBiz)}</strong>」${idxProf.roles.length ? `；而在市場投資與產業鏈分工上，它同時卡位了 <strong>${escHtml(idxProf.roles.slice(0, 5).join('、'))}</strong> 等關鍵環節，因此容易跟著這些題材一起波動。` : '。'}
+               </p>
+             </div>`
+          : `<div class="space-y-1.5">
+               <p class="text-[12px] text-[var(--text-main)] leading-relaxed">
+                 <strong>${escHtml(stockName)}</strong> 屬於「<strong>${escHtml(idxProf.industry || exch)}</strong>」，在台股產業鏈中主要扮演 <strong>${escHtml(idxProf.summary)}</strong> 等角色。
+               </p>
+             </div>`;
+
+        const metaFacts = [];
+        if (liveProf?.chairman) metaFacts.push(`董事長：${liveProf.chairman}`);
+        if (liveProf?.gm) metaFacts.push(`總經理：${liveProf.gm}`);
+        if (liveProf?.capital) metaFacts.push(`實收資本額：${liveProf.capital}`);
+        if (liveProf?.website) metaFacts.push(`<a href="${escHtml(liveProf.website)}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline">公司官網 ↗</a>`);
+
+        const totalMem = idxProf.memberships.length;
+        const displayMem = showAll ? idxProf.memberships : idxProf.memberships.slice(0, 10);
+
+        bodyEl.innerHTML = `
+          <div class="rounded-xl bg-[#161f30] border border-sky-500/35 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-[13px] text-sky-300">🏢 她在做什麼？（簡單白話與本業解析）</span>
+              ${!liveProf ? '<span class="text-[10px] text-[var(--text-dim)]">補充企業詳細資料中…</span>' : ''}
+            </div>
+            ${bizDescHtml}
+            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+              <span class="text-[10.5px] text-[var(--text-muted)]">供應鏈角色：</span>
+              ${roleBadges}
+            </div>
+            ${metaFacts.length ? `<div class="pt-1.5 border-t border-[var(--border)] flex flex-wrap gap-x-4 gap-y-1 text-[10.5px] text-[var(--text-muted)]">${metaFacts.map(x => `<span>${x}</span>`).join('')}</div>` : ''}
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-0.5">
+              <span class="font-bold text-[13px] text-amber-300">🧩 為什麼她在這些族群中？（共跨足 ${totalMem} 個族群）</span>
+              ${totalMem > 10 ? `<button type="button" data-profile-show-all="${showAll ? '0' : '1'}" class="text-[11px] font-semibold text-sky-300 hover:text-sky-200">${showAll ? '僅看重點前 10 個 ▲' : `展開全部 ${totalMem} 個族群 ▾`}</button>` : ''}
+            </div>
+            <div class="space-y-1.5">
+              ${displayMem.map(m => {
+                const pinned = isRefPinned(m.id, m.sg);
+                const reason = explainSectorMembership(code, m, stockName, officialBiz);
+                const cLabel = catLabels[m.catName] || m.catName;
+                const badgeCls = m.catName === '熱門核心題材'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                  : (m.catName === '官方產業' || m.catName === '電子細分產業'
+                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+                    : 'bg-slate-700/60 text-slate-300 border-slate-500/30');
+                return `
+                  <div class="rounded-lg bg-[#111827] border border-[var(--border)] p-2.5 space-y-1.5 hover:border-indigo-400/40 transition">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span class="px-1.5 py-0.2 rounded text-[9.5px] border ${badgeCls}">${escHtml(cLabel)}</span>
+                        <span class="font-bold text-[12px] text-[var(--text-main)]">${escHtml(m.name)}</span>
+                        ${m.sg ? `<span class="px-1.5 py-0.2 rounded text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-400/35 font-semibold">${escHtml(m.sg)}</span>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" data-profile-pin-group="${escHtml(m.id)}" data-profile-pin-sg="${escHtml(m.sg)}" class="px-2 py-0.5 rounded text-[10px] font-semibold border transition ${pinned ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50' : 'bg-amber-500/15 text-amber-300 border-amber-400/45 hover:bg-amber-500/25'}">${pinned ? '✓ 已在自選' : '＋ 加自選'}</button>
+                        <button type="button" data-profile-open-group="${escHtml(m.id)}" data-profile-open-cat="${escHtml(m.catName)}" data-profile-open-sg="${escHtml(m.sg)}" class="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/40 hover:bg-sky-500/35 transition">前往看盤 ▸</button>
+                      </div>
+                    </div>
+                    <div class="text-[11px] text-[var(--text-muted)] leading-relaxed">${escHtml(reason)}</div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>`;
       }
 
       const SECTOR_CAT_LABELS = {
@@ -5562,6 +5845,7 @@
 
         const modeTxt = state.replay.active ? '回放中' : (state.live.paused ? '已暫停' : '即時更新中');
         document.getElementById('footerLeft').textContent = `${cfg.code} · ${tfObj.label}K · ${bars.length} 根 · ${modeTxt}`;
+        updateStockProfilePreview();
       }
 
       // ============================================================
@@ -5778,6 +6062,32 @@
           }
         });
         document.getElementById('btnCloseUnifiedSearch').addEventListener('click', closeUnifiedSearch);
+        document.getElementById('btnTickerStockProfile')?.addEventListener('click', () => openStockProfileModal());
+        document.getElementById('btnOpenStockProfileDw')?.addEventListener('click', () => openStockProfileModal());
+        document.getElementById('dwProfilePreview')?.addEventListener('click', () => openStockProfileModal());
+        document.getElementById('stockProfileModalBody')?.addEventListener('click', async (ev) => {
+          const modalEl = document.getElementById('modalStockProfile');
+          const code = modalEl?.dataset.code || state.stockSymbol;
+          const pinBtn = ev.target.closest('[data-profile-pin-group]');
+          if (pinBtn) {
+            toggleGroupRefInWatch(pinBtn.dataset.profilePinGroup, pinBtn.dataset.profilePinSg || '');
+            renderStockProfileModal(code, modalEl?.dataset.showAll === '1');
+            return;
+          }
+          const openBtn = ev.target.closest('[data-profile-open-group]');
+          if (openBtn) {
+            modalEl?.classList.add('hidden');
+            state.sectorBoard.activeCat = openBtn.dataset.profileOpenCat;
+            state.sectorBoard.activeGroupId = openBtn.dataset.profileOpenGroup;
+            state.sectorBoard.activeSubgroup = openBtn.dataset.profileOpenSg || '';
+            await openSectorBoard();
+            return;
+          }
+          const allBtn = ev.target.closest('[data-profile-show-all]');
+          if (allBtn) {
+            renderStockProfileModal(code, allBtn.dataset.profileShowAll === '1');
+          }
+        });
         document.getElementById('unifiedSearchBody').addEventListener('click', async (ev) => {
           const chartBtn = ev.target.closest('[data-search-chart]');
           if (chartBtn) {
@@ -6211,7 +6521,7 @@
         bindResize(resizer, dw, 'width', 'width');
         dw.querySelectorAll('[data-size-section]').forEach(section => {
           const handle = document.createElement('div');
-          handle.className = 'section-resizer';
+          handle.className = 'section-resizer' + (section.classList.contains('hidden') ? ' hidden' : '');
           handle.title = '上下拖曳調整高度，雙擊恢復預設';
           section.after(handle);
           const rows = section.querySelector('.metric-rows');

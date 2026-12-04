@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import json
 import os
+import re
+import sqlite3
 import threading
 import time
 import urllib.request
@@ -28,6 +30,7 @@ import shioaji as sj
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 SCRIPTS_DIR = os.path.join(BASE_DIR, "scripts")
+DB_PATH = os.path.join(BASE_DIR, "stock_db", "tw_stocks.db")
 KEYS_FILE = os.path.join(SCRIPTS_DIR, "shioaji_keys.json")
 UPSTREAM_ORIGIN = "https://txf-live.pages.dev"
 MAX_GROUP_SUBS = 40
@@ -460,6 +463,155 @@ class ShioajiBridge:
                         }
             return quotes
 
+    def _ensure_profile_table(self):
+        os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS stock_profiles (
+                code TEXT PRIMARY KEY,
+                company_name TEXT,
+                industry TEXT,
+                main_business TEXT,
+                market_cap TEXT,
+                capital TEXT,
+                chairman TEXT,
+                gm TEXT,
+                website TEXT,
+                group_name TEXT,
+                updated_at TEXT
+            )
+            """
+        )
+        conn.commit()
+        return conn
+
+    def get_stock_profile_sync(self, code: str) -> dict[str, Any]:
+        clean = str(code or "").strip().upper()
+        if not clean:
+            return {}
+        gdata = self._ensure_groups_loaded() or {}
+        base = gdata.get("stocks", {}).get(clean)
+        is_otc = bool(base and len(base) > 2 and base[2] == 1)
+
+        try:
+            conn = self._ensure_profile_table()
+            row = conn.execute(
+                "SELECT company_name, industry, main_business, market_cap, capital, chairman, gm, website, group_name, updated_at FROM stock_profiles WHERE code = ?",
+                (clean,),
+            ).fetchone()
+            if row and row[2] and (row[0] or row[1]):
+                conn.close()
+                return {
+                    "code": clean,
+                    "companyName": row[0] or "",
+                    "industry": row[1] or "",
+                    "mainBusiness": row[2] or "",
+                    "marketCap": row[3] or "",
+                    "capital": row[4] or "",
+                    "chairman": row[5] or "",
+                    "gm": row[6] or "",
+                    "website": row[7] or "",
+                    "groupName": row[8] or "",
+                    "updatedAt": row[9] or "",
+                }
+        except Exception:
+            conn = None
+
+        suffix = "TWO" if is_otc else "TW"
+        urls = [f"https://tw.stock.yahoo.com/quote/{clean}.{suffix}/profile"]
+        if not base:
+            alt_suffix = "TW" if suffix == "TWO" else "TWO"
+            urls.append(f"https://tw.stock.yahoo.com/quote/{clean}.{alt_suffix}/profile")
+
+        html = ""
+        for u in urls:
+            try:
+                req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+                cand = urllib.request.urlopen(req, timeout=7).read().decode("utf-8", "ignore")
+                if "主要經營業務" in cand or "產業類別" in cand or "公司名稱" in cand:
+                    html = cand
+                    break
+            except Exception:
+                continue
+
+        if not html:
+            if conn:
+                conn.close()
+            return {"code": clean}
+
+        # Restrict parsing to the actual profile body so <meta>/<script> tags aren't matched
+        anchor = html.find(">主要經營業務<")
+        if anchor < 0:
+            anchor = html.find(">產業類別<")
+        if anchor < 0:
+            anchor = html.find(">公司名稱<")
+        section_start = max(0, anchor - 14000) if anchor >= 0 else 0
+        body = html[section_start : (anchor + 1500 if anchor >= 0 else len(html))] if anchor >= 0 else ""
+
+        stop_labels = {
+            "公司名稱", "英文簡稱", "董事長", "總經理", "發言人", "發言人職稱",
+            "代理發言人", "電話", "總機電話", "傳真", "傳真號碼", "公司地址", "英文地址",
+            "網站", "公司網站", "電子郵件", "股務代理", "簽證會計師", "統一編號",
+            "成立時間", "掛牌日期", "資本額", "實收資本額", "股本", "已發行普通股數",
+            "市值 (百萬)", "市場別", "產業類別", "董監持股比例(%)", "所屬集團",
+            "主要經營業務", "配股資訊", "公司簡介", "股利政策", "投資基本資料",
+        }
+
+        def pick(label: str) -> str:
+            if not body:
+                return ""
+            idx = body.find(f">{label}<")
+            if idx < 0:
+                return ""
+            seg = body[idx : idx + 700]
+            lines = [x.strip() for x in re.sub(r"<[^>]+>", "\n", seg).splitlines() if x.strip()]
+            out = []
+            for ln in lines[1:]:
+                if ln in stop_labels or ln.startswith("配股") or ln.startswith("股東") or "<" in ln or ">" in ln:
+                    break
+                out.append(ln)
+                if label != "主要經營業務":
+                    break
+            val = "、".join(out)
+            return "" if val in {"-", "－"} else val
+
+        prof = {
+            "code": clean,
+            "companyName": pick("公司名稱"),
+            "industry": pick("產業類別"),
+            "mainBusiness": pick("主要經營業務"),
+            "marketCap": pick("市值 (百萬)"),
+            "capital": pick("股本") or pick("實收資本額") or pick("資本額"),
+            "chairman": pick("董事長"),
+            "gm": pick("總經理"),
+            "website": pick("公司網站") or pick("網站"),
+            "groupName": pick("所屬集團"),
+            "updatedAt": datetime.now(tz=TZ_TW).strftime("%Y-%m-%d"),
+        }
+
+        if conn is not None:
+            try:
+                if prof["mainBusiness"] or prof["companyName"]:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO stock_profiles
+                        (code, company_name, industry, main_business, market_cap, capital, chairman, gm, website, group_name, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            clean, prof["companyName"], prof["industry"], prof["mainBusiness"],
+                            prof["marketCap"], prof["capital"], prof["chairman"], prof["gm"],
+                            prof["website"], prof["groupName"], prof["updatedAt"],
+                        ),
+                    )
+                    conn.commit()
+            except Exception:
+                pass
+            finally:
+                conn.close()
+        return prof
+
     def _ensure_groups_loaded(self) -> dict[str, Any] | None:
         json_path = os.path.join(PUBLIC_DIR, "data", "market_groups.json")
         try:
@@ -821,6 +973,14 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
             return await proxy_upstream(request)
         return web.json_response(entry, headers={"Cache-Control": "no-store"})
 
+    async def handle_stock_profile(request: web.Request) -> web.Response:
+        sym = str(request.query.get("symbol", "")).strip().upper()
+        if not sym:
+            return web.json_response({"error": "Missing symbol"}, status=400)
+        loop = asyncio.get_running_loop()
+        prof = await loop.run_in_executor(None, bridge.get_stock_profile_sync, sym)
+        return web.json_response(prof, headers={"Cache-Control": "no-store"})
+
     async def handle_sector_rankings(request: web.Request) -> web.Response:
         cat = str(request.query.get("cat", "__ALL__")).strip() or "__ALL__"
         loop = asyncio.get_running_loop()
@@ -991,6 +1151,7 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
     app.router.add_get("/app_icon.png", make_static_handler("app_icon.png", "image/png"))
     app.router.add_get("/api/bridge-status", handle_status)
     app.router.add_get("/api/stock-quote", handle_stock_quote)
+    app.router.add_get("/api/stock-profile", handle_stock_profile)
     app.router.add_get("/api/stock-batch", handle_stock_batch)
     app.router.add_get("/api/sector-rankings", handle_sector_rankings)
     app.router.add_get("/api/stock-history", proxy_upstream)
