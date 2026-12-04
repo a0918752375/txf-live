@@ -749,7 +749,16 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
             bridge.clients.pop(ws, None)
         return ws
 
+    def make_static_handler(filename: str, content_type: str):
+        async def _handler(_request: web.Request) -> web.Response:
+            path = os.path.join(PUBLIC_DIR, filename)
+            with open(path, "rb") as f:
+                return web.Response(body=f.read(), content_type=content_type, headers={"Cache-Control": "public, max-age=3600"})
+        return _handler
+
     app.router.add_get("/", handle_index)
+    app.router.add_get("/favicon.ico", make_static_handler("favicon.ico", "image/x-icon"))
+    app.router.add_get("/app_icon.png", make_static_handler("app_icon.png", "image/png"))
     app.router.add_get("/api/bridge-status", handle_status)
     app.router.add_get("/api/stock-quote", handle_stock_quote)
     app.router.add_get("/api/stock-batch", handle_stock_batch)

@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>台指即時</title>
+  <link rel="icon" type="image/png" href="/app_icon.png" />
+  <link rel="icon" href="/favicon.ico" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <style>
     :root {
@@ -179,7 +181,66 @@
       color: #a16207;
     }
 
+    #dataWindow > div { flex-shrink: 0; }
+    #dataWindow { max-width: calc(100vw - 120px); }
+    #dataWindow [data-size-section] { min-height: 36px; overflow: clip; }
+    .data-section-content { overflow-wrap: anywhere; }
+    .data-section-content.compact { padding: 2px 5px; }
+    .data-section-content.compact > *, .data-section-content.compact .tabular > * {
+      margin-top: 0; margin-bottom: 0;
+    }
+    .data-section-content.compact .metric-rows {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--metric-width, 100px)), 1fr));
+      column-gap: 10px;
+    }
+    [data-size-section="sma"] { --metric-width: 122px; }
+    .metric-rows > div { gap: 4px; }
+    .data-section-content.compact #dwOrderBook > div { padding-block: 0; }
+    .data-section-content.spread .metric-rows > div + div { margin-top: var(--row-gap); }
+    .data-section-content.spread #dwOrderBook > div + div { margin-top: var(--row-gap); }
+    .data-section-content.fill-metrics {
+      box-sizing: border-box;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      padding: 2px 5px;
+      row-gap: 2px;
+      line-height: 1.35;
+      white-space: nowrap;
+    }
+    .fill-metrics > :first-child { margin: 0; }
+    .fill-metrics .metric-rows {
+      display: grid;
+      grid-template-columns: repeat(var(--cols, 1), minmax(0,1fr));
+      grid-auto-rows: 1fr;
+      column-gap: 10px;
+    }
+    #dataWindow .fill-metrics .metric-rows > div {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 4px; margin: 0;
+    }
+    .fill-metrics.measuring { width: max-content; }
+    .fill-metrics.measuring .metric-rows { grid-template-columns: max-content; }
+    .section-resizer {
+      height: 7px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      cursor: row-resize;
+      touch-action: none;
+      user-select: none;
+    }
+    .section-resizer::after {
+      content: '';
+      width: 26px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--text-dim);
+    }
+    .section-resizer:hover, .section-resizer.dragging { background: rgba(250,204,21,.35); }
     .resizer-v {
+      touch-action: none;
+      user-select: none;
       width: 5px;
       cursor: col-resize;
       background: transparent;
@@ -190,17 +251,6 @@
     .resizer-v:hover, .resizer-v.dragging {
       background: rgba(250, 204, 21, 0.5);
     }
-
-    @keyframes flashUp {
-      0% { background-color: rgba(239, 68, 68, 0.45); }
-      100% { background-color: transparent; }
-    }
-    @keyframes flashDown {
-      0% { background-color: rgba(34, 197, 94, 0.45); }
-      100% { background-color: transparent; }
-    }
-    .flash-up { animation: flashUp 0.55s ease-out; }
-    .flash-down { animation: flashDown 0.55s ease-out; }
 
     @keyframes pulseDot {
       0%, 100% { opacity: 1; transform: scale(1); }
@@ -263,8 +313,12 @@
         bottom: 30px;
         left: 0;
         z-index: 45;
-        width: 245px !important;
+        max-width: calc(100vw - 18px);
         box-shadow: 8px 0 30px rgba(0,0,0,0.5);
+      }
+      #dataWindow.mobile-open + .resizer-v {
+        display: block; position: fixed; top: 82px; bottom: 30px;
+        left: min(var(--data-panel-width, 232px), calc(100vw - 18px)); width: 10px; z-index: 46;
       }
     }
   </style>
@@ -315,7 +369,7 @@
           <input id="chkTimeSync" type="checkbox" checked class="accent-amber-400 rounded" />
           <span>時間同步</span>
         </label>
-        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white whitespace-nowrap" title="同步同商品之水平線、箱型框與圓形，箭頭維持各圖獨立">
+        <label class="flex items-center gap-1 cursor-pointer text-slate-300 hover:text-white whitespace-nowrap" title="同步同商品之水平線、任意直線、箱型框與圓形，箭頭維持各圖獨立">
           <input id="chkDrawSync" type="checkbox" checked class="accent-amber-400 rounded" />
           <span>繪圖同步</span>
         </label>
@@ -401,24 +455,29 @@
       </div>
 
       <!-- Time Info -->
-      <div class="px-3 py-2 border-b border-[var(--border)] space-y-0.5">
+      <div data-size-section="time" class="border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2  space-y-0.5">
         <div class="flex items-center justify-between">
           <span id="dwDate" class="font-semibold tabular text-[12px]">2026-12-02 三</span>
           <span id="dwTime" class="font-mono font-semibold text-amber-400">03:00</span>
         </div>
         <div id="dwSessionState" class="text-[10px] text-[var(--text-muted)]">夜盤 · 開棒時間 · 即時未收完</div>
+        </div>
       </div>
 
       <!-- SMA Section -->
-      <div class="px-3 py-2 border-b border-[var(--border)]">
+      <div data-size-section="sma" class="border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2">
         <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5">移動平均線 SMA</div>
-        <div id="dwSmaList" class="space-y-1 tabular"></div>
+        <div id="dwSmaList" class="metric-rows space-y-1 tabular"></div>
+        </div>
       </div>
 
       <!-- OHLC Section -->
-      <div class="px-3 py-2 border-b border-[var(--border)]">
+      <div data-size-section="ohlc" class="border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2">
         <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5">K 棒資訊 OHLC</div>
-        <div class="space-y-1 tabular">
+        <div class="metric-rows space-y-1 tabular">
           <div class="flex justify-between"><span class="text-[var(--text-muted)]">開盤</span><span id="dwO" class="font-medium">—</span></div>
           <div class="flex justify-between"><span class="text-[var(--text-muted)]">最高</span><span id="dwH" class="font-medium text-red-400">—</span></div>
           <div class="flex justify-between"><span class="text-[var(--text-muted)]">最低</span><span id="dwL" class="font-medium text-emerald-400">—</span></div>
@@ -428,22 +487,27 @@
           <div class="flex justify-between"><span class="text-[var(--text-muted)]">成交量</span><span id="dwVol" class="font-medium">—</span></div>
           <div class="flex justify-between"><span class="text-[var(--text-muted)]">實體占比</span><span id="dwBodyPct" class="font-medium">—</span></div>
         </div>
+        </div>
       </div>
 
       <!-- Live 5-Level Order Book (Collapsible) -->
-      <div class="px-3 py-2 border-b border-[var(--border)]">
+      <div data-size-section="book" class="border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2">
         <button id="btnToggleOrderBook" class="w-full flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-1.5 hover:text-[var(--text-main)]">
           <span>即時五檔報價</span>
           <span id="obToggleIcon">▾</span>
         </button>
         <div id="dwOrderBook" class="space-y-0.5 tabular text-[10.5px]"></div>
+        </div>
       </div>
 
       <!-- Data Range -->
-      <div class="px-3 py-2 border-b border-[var(--border)] space-y-1">
+      <div data-size-section="range" class="border-b border-[var(--border)]">
+        <div class="data-section-content px-3 py-2  space-y-1">
         <div class="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">資料範圍</div>
         <div id="dwRange" class="tabular text-[11px]">2025-10-01 ↓ 2026-12-02</div>
         <div id="dwBarCount" class="text-[10px] text-[var(--text-muted)] tabular">640 根K棒 · 契約乘數 NT$200/點</div>
+        </div>
       </div>
 
       <!-- Bottom Status Note -->
@@ -465,11 +529,14 @@
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-7 2-3 7z"/></svg>
       </button>
       <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
-      <button class="draw-btn" data-tool="resLine" title="綠色水平壓力線（點擊圖表放置，點擊線條可改價）">
-        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      <button class="draw-btn" data-tool="segment" title="任意直線（從起點拖到終點）" aria-label="任意直線">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></svg>
       </button>
-      <button class="draw-btn" data-tool="supLine" title="紅色水平支撐線（點擊圖表放置，點擊線條可改價）">
-        <svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      <button class="draw-btn" data-tool="resLine" title="水平壓力線（點擊放置，上下拖曳移動，點一下可輸入價格）">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="9" r="2.2" fill="currentColor"/></svg>
+      </button>
+      <button class="draw-btn" data-tool="supLine" title="水平支撐線（點擊放置，上下拖曳移動，點一下可輸入價格）">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="12" x2="21" y2="12"/><circle cx="12" cy="15" r="2.2" fill="currentColor"/></svg>
       </button>
       <div class="w-5 h-px bg-[var(--border)] my-0.5"></div>
       <button class="draw-btn" data-tool="upArrow" title="紅色向上箭頭（各圖獨立）">
@@ -607,7 +674,7 @@
   <!-- 6. BOTTOM STATUS FOOTER -->
   <footer class="status-footer flex items-center justify-between px-3 h-7 text-[11px] shrink-0 gap-2">
     <div id="footerLeft" class="tabular truncate">TXFR1 · 60分K · 640 根 · 即時更新中</div>
-    <div class="hidden xl:block text-slate-400 truncate">滾輪縮放 · 拖拽平移 · 單擊選主圖 · 雙擊顯示十字線 · Esc隱藏十字線 · ← → 逐根移動</div>
+    <div class="hidden xl:block text-slate-400 truncate">滾輪縮放 · 拖拽平移 · 點 K 棒看時間 · 雙擊解除鎖定 · Esc隱藏十字線 · ← → 逐根移動</div>
     <button id="btnDataInfo" class="text-amber-400 hover:text-amber-300 shrink-0 font-medium">資料說明 ↗</button>
   </footer>
 
@@ -735,9 +802,9 @@
       <ul class="space-y-1.5 text-[var(--text-muted)] list-disc pl-4 leading-relaxed">
         <li><strong class="text-[var(--text-main)]">多圖配置</strong>：可切換單圖、上下兩圖、上下三圖、四宮格；單擊圖表可選為主圖（黃色外框）。</li>
         <li><strong class="text-[var(--text-main)]">即時報價</strong>：頂部報價列與左側五檔即時更新，最新一根 K 棒的高低收與成交量會隨報價即時跳動。</li>
-        <li><strong class="text-[var(--text-main)]">操作與縮放</strong>：滑鼠滾輪縮放 K 棒根數、拖拽平移時間軸、雙擊鎖定／取消十字虛線、<kbd class="px-1 rounded bg-slate-700 text-slate-200">Esc</kbd> 隱藏十字線、<kbd class="px-1 rounded bg-slate-700 text-slate-200">←</kbd> <kbd class="px-1 rounded bg-slate-700 text-slate-200">→</kbd> 逐根移動。</li>
+        <li><strong class="text-[var(--text-main)]">操作與縮放</strong>：滑鼠滾輪縮放 K 棒根數、拖拽平移時間軸、點 K 棒鎖定並顯示時間，雙擊解除鎖定、<kbd class="px-1 rounded bg-slate-700 text-slate-200">Esc</kbd> 隱藏十字線、<kbd class="px-1 rounded bg-slate-700 text-slate-200">←</kbd> <kbd class="px-1 rounded bg-slate-700 text-slate-200">→</kbd> 逐根移動。</li>
         <li><strong class="text-[var(--text-main)]">資料視窗</strong>：滑鼠移動即時跟隨顯示 OHLCV、SMA 與實體占比；拖曳右邊界可調寬，雙擊邊界恢復預設。</li>
-        <li><strong class="text-[var(--text-main)]">畫線工具</strong>：支援綠壓力線、紅支撐線（點線可輸入精確價格）、紅上／綠下箭頭、紅圓圈、綠箱型框，按 <kbd class="px-1 rounded bg-slate-700 text-slate-200">Delete</kbd> 可刪除選取物件。</li>
+        <li><strong class="text-[var(--text-main)]">畫線工具</strong>：支援任意直線（從起點拖到終點）、水平壓力線、水平支撐線（上下拖曳移動，點一下可輸入精確價格）、紅上／綠下箭頭、紅圓圈、綠箱型框，按 <kbd class="px-1 rounded bg-slate-700 text-slate-200">Delete</kbd> 可刪除選取物件。</li>
         <li><strong class="text-[var(--text-main)]">逐根回放</strong>：點選工具列「逐根回放」後可隱藏右側未來 K 棒，並以自訂倍速模擬盤中走勢。</li>
       </ul>
       <div class="flex justify-end pt-2 border-t border-[var(--border)]">
@@ -809,8 +876,8 @@
         { id: 'sma5', period: 5, color: '#f97316', width: 1.2, enabled: true },
         { id: 'sma10', period: 10, color: '#3b82f6', width: 1.2, enabled: true },
         { id: 'sma20', period: 20, color: '#22c55e', width: 1.2, enabled: true },
-        { id: 'sma60', period: 60, color: '#eab308', width: 1.2, enabled: true },
-        { id: 'sma240', period: 240, color: '#a855f7', width: 1.2, enabled: true }
+        { id: 'sma60', period: 60, color: '#eab308', width: 2.2, enabled: true },
+        { id: 'sma240', period: 240, color: '#a855f7', width: 2.2, enabled: true }
       ];
 
       const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
@@ -2161,7 +2228,7 @@
 
         updateModeButtonsUI();
         renderStockPresetDropdown();
-        state.panes.forEach(p => { p.rightOffset = 0; p.hoverIndex = null; p.hoverY = null; });
+        state.panes.forEach(p => { p.rightOffset = 0; p.stickyCrosshair = false; p.hoverIndex = null; p.hoverY = null; });
         restoreOrInitLiveForContract(state.contract);
         updateLiveTickerUI();
         renderAllPanes();
@@ -2211,7 +2278,7 @@
         const codeInput = document.getElementById('stockCodeInput');
         if (codeInput) codeInput.value = '';
 
-        state.panes.forEach(p => { p.rightOffset = 0; p.hoverIndex = null; p.hoverY = null; });
+        state.panes.forEach(p => { p.rightOffset = 0; p.stickyCrosshair = false; p.hoverIndex = null; p.hoverY = null; });
         restoreOrInitLiveForContract(state.contract);
         updateLiveTickerUI();
         renderAllPanes();
@@ -2795,15 +2862,6 @@
         const priceEl = document.getElementById('liveLastPrice');
         priceEl.textContent = fmtPrice(live.lastPrice);
         priceEl.className = `tabular text-[16px] font-bold px-1.5 py-0.5 rounded ${colorCls}`;
-        if (live.lastPrice > live.prevTickPrice) {
-          priceEl.classList.remove('flash-down');
-          void priceEl.offsetWidth;
-          priceEl.classList.add('flash-up');
-        } else if (live.lastPrice < live.prevTickPrice) {
-          priceEl.classList.remove('flash-up');
-          void priceEl.offsetWidth;
-          priceEl.classList.add('flash-down');
-        }
 
         const chgEl = document.getElementById('liveChangeBadge');
         chgEl.textContent = `${arrow} ${fmtPrice(Math.abs(chg))} (${chg >= 0 ? '+' : ''}${pct.toFixed(2)}%)`;
@@ -2905,6 +2963,7 @@
               e.stopPropagation();
               selectActivePane(i);
               pane.tf = tf.id;
+              pane.stickyCrosshair = false;
               pane.rightOffset = 0;
               pane.hoverIndex = null;
               rebuildPanesDOM();
@@ -2945,6 +3004,7 @@
           canvasWrap.className = 'relative flex-1 min-h-0 min-w-0 overflow-hidden';
           const canvas = document.createElement('canvas');
           canvas.className = 'w-full h-full block';
+          canvas.style.touchAction = 'none';
           canvas.dataset.paneId = i;
           canvasWrap.appendChild(canvas);
           wrap.appendChild(canvasWrap);
@@ -3262,6 +3322,7 @@
         }
 
         // Draw User Drawings (Lines, Arrows, Circles, Boxes)
+        const lineInk = isDark ? '#fff' : '#000';
         const drawings = getPaneDrawings(pane);
         drawings.forEach(d => {
           const isSelected = state.selectedDrawing && state.selectedDrawing.id === d.id;
@@ -3269,18 +3330,18 @@
           if (d.type === 'resLine' || d.type === 'supLine') {
             const y = yOf(d.price);
             if (y >= m.padTop - 10 && y <= m.padTop + m.mainH + 10) {
-              ctx.strokeStyle = d.color;
-              ctx.lineWidth = isSelected ? 2.4 : 1.5;
-              if (isSelected) ctx.setLineDash([5, 3]);
+              ctx.strokeStyle = lineInk;
+              ctx.lineWidth = isSelected ? 3.8 : 3;
+              ctx.setLineDash([]);
               ctx.beginPath();
               ctx.moveTo(m.padLeft, y);
               ctx.lineTo(m.padLeft + m.plotW, y);
               ctx.stroke();
               ctx.setLineDash([]);
               // Price pill
-              ctx.fillStyle = d.color;
+              ctx.fillStyle = lineInk;
               ctx.fillRect(m.padLeft + m.plotW + 1, y - 8, m.padRight - 2, 16);
-              ctx.fillStyle = '#0f172a';
+              ctx.fillStyle = isDark ? '#000' : '#fff';
               ctx.font = '700 10px Inter, monospace';
               ctx.textAlign = 'left';
               ctx.textBaseline = 'middle';
@@ -3308,17 +3369,26 @@
               ctx.fill();
               ctx.stroke();
             }
-          } else if (d.type === 'box' || d.type === 'circle') {
+          } else if (d.type === 'segment' || d.type === 'box' || d.type === 'circle') {
             const i1 = findClosestBarIndex(bars, d.ts1);
             const i2 = findClosestBarIndex(bars, d.ts2);
             const x1 = xOf(i1 - startIdx);
             const x2 = xOf(i2 - startIdx);
             const y1 = yOf(d.p1);
             const y2 = yOf(d.p2);
-            ctx.strokeStyle = isSelected ? '#facc15' : d.color;
-            ctx.lineWidth = isSelected ? 2.2 : 1.5;
+            ctx.strokeStyle = d.type === 'segment' ? lineInk : (isSelected ? '#facc15' : d.color);
+            ctx.lineWidth = isSelected ? 3.8 : 3;
+            if (d.type === 'segment') ctx.setLineDash([]);
             ctx.fillStyle = d.type === 'box' ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
-            if (d.type === 'box') {
+            if (d.type === 'segment') {
+              ctx.beginPath();
+              ctx.rect(m.padLeft, m.padTop, m.plotW, m.mainH);
+              ctx.clip();
+              ctx.beginPath();
+              ctx.moveTo(x1, y1);
+              ctx.lineTo(x2, y2);
+              ctx.stroke();
+            } else if (d.type === 'box') {
               const rx = Math.min(x1, x2), ry = Math.min(y1, y2);
               const rw = Math.abs(x2 - x1), rh = Math.abs(y2 - y1);
               ctx.fillRect(rx, ry, rw, rh);
@@ -3337,13 +3407,18 @@
         });
 
         // Draw active drag preview for box/circle
-        if (pane.dragState && (pane.dragState.mode === 'drawBox' || pane.dragState.mode === 'drawCircle')) {
+        if (pane.dragState?.mode === 'drawShape') {
           const ds = pane.dragState;
           ctx.save();
-          ctx.strokeStyle = ds.mode === 'drawBox' ? '#22c55e' : '#ef4444';
-          ctx.setLineDash([4, 3]);
-          ctx.lineWidth = 1.5;
-          if (ds.mode === 'drawBox') {
+          ctx.strokeStyle = ds.tool === 'segment' ? lineInk : ds.color;
+          ctx.setLineDash(ds.tool === 'segment' ? [] : [8, 4]);
+          ctx.lineWidth = 3;
+          if (ds.tool === 'segment') {
+            ctx.beginPath();
+            ctx.moveTo(ds.x1, ds.y1);
+            ctx.lineTo(ds.x2, ds.y2);
+            ctx.stroke();
+          } else if (ds.tool === 'box') {
             ctx.strokeRect(Math.min(ds.x1, ds.x2), Math.min(ds.y1, ds.y2), Math.abs(ds.x2 - ds.x1), Math.abs(ds.y2 - ds.y1));
           } else {
             ctx.beginPath();
@@ -3401,6 +3476,22 @@
           ctx.stroke();
           ctx.restore();
 
+          if (pane.stickyCrosshair) {
+            const bar = bars[pane.hoverIndex];
+            const label = pane.tf === '5m' || pane.tf === '60m' ? bar.dateStr + ' ' + bar.timeStr : bar.dateStr;
+            ctx.save();
+            ctx.font = '600 11px Inter, sans-serif';
+            const width = ctx.measureText(label).width + 12;
+            const left = Math.max(0, Math.min(cx - width / 2, m.width - width));
+            ctx.fillStyle = '#334155';
+            ctx.fillRect(left, m.height - m.padBottom, width, m.padBottom);
+            ctx.fillStyle = '#fff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, left + width / 2, m.height - m.padBottom / 2);
+            ctx.restore();
+          }
+
           // Price axis crosshair label
           if (cy >= m.padTop && cy <= m.padTop + m.mainH) {
             const pVal = roundForSymbol(priceOf(cy));
@@ -3435,6 +3526,25 @@
       // ============================================================
       // 8. CANVAS INTERACTIONS (ZOOM, PAN, CROSSHAIR, DRAWING)
       // ============================================================
+      function focusChartBar(pane, index, y = null) {
+        const bar = getVisibleBars(pane)[index];
+        if (!bar) return;
+        pane.hoverIndex = index;
+        pane.hoverY = y;
+        if (state.timeSync) {
+          for (let i = 0; i < state.layout; i++) {
+            if (i === pane.id) continue;
+            const other = state.panes[i];
+            const bars = getVisibleBars(other);
+            other.hoverIndex = bars.length ? findClosestBarIndex(bars, bar.ts) : null;
+            other.hoverY = null;
+            renderPane(i);
+          }
+        }
+        renderPane(pane.id);
+        if (pane.id === state.activePaneId) updateDataWindowFromActivePane();
+      }
+
       function attachCanvasEvents(canvas, paneId) {
         canvas.addEventListener('wheel', (e) => {
           e.preventDefault();
@@ -3449,12 +3559,13 @@
 
         canvas.addEventListener('dblclick', (e) => {
           const pane = state.panes[paneId];
-          pane.stickyCrosshair = !pane.stickyCrosshair;
-          showToast(pane.stickyCrosshair ? '已鎖定十字線（按 Esc 隱藏）' : '已取消鎖定十字線');
+          pane.stickyCrosshair = false;
+          showToast('已取消鎖定十字線');
           renderPane(paneId);
         });
 
-        canvas.addEventListener('mousedown', (e) => {
+        canvas.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || !e.isPrimary) return;
           selectActivePane(paneId);
           hideLinePopover();
           const pane = state.panes[paneId];
@@ -3497,9 +3608,11 @@
             return;
           }
 
-          if (state.activeTool === 'box' || state.activeTool === 'circle') {
+          if (['segment', 'box', 'circle'].includes(state.activeTool)) {
+            canvas.setPointerCapture(e.pointerId);
             pane.dragState = {
-              mode: state.activeTool === 'box' ? 'drawBox' : 'drawCircle',
+              mode: 'drawShape', tool: state.activeTool,
+              color: { segment: '#38bdf8', box: '#22c55e', circle: '#ef4444' }[state.activeTool],
               x1: x, y1: y, x2: x, y2: y,
               ts1: bars[barIdx]?.ts || Date.now(),
               p1: price
@@ -3513,17 +3626,23 @@
             state.selectedDrawing = { paneId, id: hit.id };
             renderAllPanes();
             if (hit.type === 'resLine' || hit.type === 'supLine') {
-              openLinePopover(hit, e.clientX, e.clientY);
+              canvas.setPointerCapture(e.pointerId);
+              pane.dragState = { mode: 'moveLine', line: hit, originalPrice: hit.price,
+                startY: y, offsetY: g.yOf(hit.price) - y, moved: false };
             }
             return;
           }
 
           // Otherwise start panning
           state.selectedDrawing = null;
-          pane.dragState = { mode: 'pan', startX: x, startOffset: pane.rightOffset };
+          canvas.setPointerCapture(e.pointerId);
+          pane.dragState = { mode: 'pan', startX: x, startY: y, startOffset: pane.rightOffset,
+            barIdx, moved: false, inPlot: x >= g.m.padLeft && x <= g.m.padLeft + g.m.plotW &&
+              y >= g.m.padTop && y <= g.m.height - g.m.padBottom };
         });
 
-        canvas.addEventListener('mousemove', (e) => {
+        canvas.addEventListener('pointermove', (e) => {
+          if (!e.isPrimary) return;
           const pane = state.panes[paneId];
           const g = pane._geom;
           if (!g) return;
@@ -3532,14 +3651,21 @@
           const y = e.clientY - rect.top;
 
           if (pane.dragState) {
+            if (pane.dragState.mode === 'moveLine') {
+              updateLineDrag(pane.dragState, g, y);
+              renderAllPanes();
+              return;
+            }
             if (pane.dragState.mode === 'pan') {
               const dx = x - pane.dragState.startX;
+              if (!pane.dragState.moved && Math.hypot(dx, y - pane.dragState.startY) < 4) return;
+              pane.dragState.moved = true;
               const deltaBars = Math.round(dx / g.stepX);
               pane.rightOffset = pane.dragState.startOffset + deltaBars;
               renderPane(paneId);
               renderSparkline();
               return;
-            } else if (pane.dragState.mode === 'drawBox' || pane.dragState.mode === 'drawCircle') {
+            } else if (pane.dragState.mode === 'drawShape') {
               pane.dragState.x2 = x;
               pane.dragState.y2 = y;
               renderPane(paneId);
@@ -3550,35 +3676,28 @@
           if (pane.stickyCrosshair) return;
           const localIdx = Math.max(0, Math.min(g.vis - 1, Math.floor((x - g.m.padLeft) / g.stepX)));
           const barIdx = g.startIdx + localIdx;
-          pane.hoverIndex = barIdx;
-          pane.hoverY = y;
-
-          if (state.timeSync) {
-            const bars = getVisibleBars(pane);
-            const targetTs = bars[barIdx]?.ts;
-            if (targetTs) {
-              for (let i = 0; i < state.layout; i++) {
-                if (i === paneId) continue;
-                const other = state.panes[i];
-                const oBars = getVisibleBars(other);
-                other.hoverIndex = findClosestBarIndex(oBars, targetTs);
-                other.hoverY = null;
-                renderPane(i);
-              }
-            }
-          }
-          renderPane(paneId);
-          if (paneId === state.activePaneId) updateDataWindowFromActivePane();
+          focusChartBar(pane, barIdx, y);
         });
 
-        canvas.addEventListener('mouseup', (e) => {
+        canvas.addEventListener('pointerup', (e) => {
+          if (!e.isPrimary) return;
           const pane = state.panes[paneId];
           if (!pane.dragState) return;
           const ds = pane.dragState;
           const g = pane._geom;
           pane.dragState = null;
 
-          if ((ds.mode === 'drawBox' || ds.mode === 'drawCircle') && g) {
+          if (ds.mode === 'pan' && !ds.moved && ds.inPlot) {
+            pane.stickyCrosshair = true;
+            focusChartBar(pane, ds.barIdx);
+          }
+          if (ds.mode === 'moveLine' && g) {
+            updateLineDrag(ds, g, e.clientY - canvas.getBoundingClientRect().top);
+            if (ds.moved) saveDrawingsToStorage();
+            else openLinePopover(ds.line, e.clientX, e.clientY);
+            renderAllPanes();
+          }
+          if (ds.mode === 'drawShape' && g) {
             const rect = canvas.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
@@ -3587,21 +3706,33 @@
             const barIdx = g.startIdx + localIdx;
             const drawing = {
               id: 'd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-              type: ds.mode === 'drawBox' ? 'box' : 'circle',
+              type: ds.tool,
               ts1: ds.ts1,
               p1: ds.p1,
               ts2: bars[barIdx]?.ts || ds.ts1,
               p2: roundForSymbol(g.priceOf(y)),
-              color: ds.mode === 'drawBox' ? '#22c55e' : '#ef4444'
+              color: ds.color
             };
+            if (ds.tool === 'segment' && drawing.ts1 === drawing.ts2 && drawing.p1 === drawing.p2) {
+              renderPane(paneId);
+              return;
+            }
             addDrawing(paneId, drawing, true);
             setActiveTool('select');
           }
         });
 
-        canvas.addEventListener('mouseleave', () => {
+        canvas.addEventListener('lostpointercapture', () => {
           const pane = state.panes[paneId];
-          if (pane.dragState && pane.dragState.mode === 'pan') pane.dragState = null;
+          if (!pane.dragState) return;
+          if (pane.dragState.mode === 'moveLine') pane.dragState.line.price = pane.dragState.originalPrice;
+          pane.dragState = null;
+          renderAllPanes();
+        });
+
+        canvas.addEventListener('pointerleave', () => {
+          const pane = state.panes[paneId];
+          if (pane.dragState) return;
           if (!pane.stickyCrosshair) {
             pane.hoverIndex = null;
             pane.hoverY = null;
@@ -3609,6 +3740,13 @@
             if (paneId === state.activePaneId) updateDataWindowFromActivePane();
           }
         });
+      }
+
+      function updateLineDrag(ds, g, y) {
+        if (!ds.moved && Math.abs(y - ds.startY) < 3) return;
+        ds.moved = true;
+        const lineY = Math.max(g.m.padTop, Math.min(g.m.padTop + g.m.mainH, y + ds.offsetY));
+        ds.line.price = roundForSymbol(g.priceOf(lineY));
       }
 
       function addDrawing(paneId, drawing, syncable) {
@@ -3632,11 +3770,17 @@
           if (d.type === 'resLine' || d.type === 'supLine') {
             const ly = g.yOf(d.price);
             if (Math.abs(y - ly) <= 6) return d;
-          } else if (d.type === 'box' || d.type === 'circle') {
+          } else if (d.type === 'segment' || d.type === 'box' || d.type === 'circle') {
             const bars = getVisibleBars(pane);
             const x1 = g.xOf(findClosestBarIndex(bars, d.ts1) - g.startIdx);
             const x2 = g.xOf(findClosestBarIndex(bars, d.ts2) - g.startIdx);
             const y1 = g.yOf(d.p1), y2 = g.yOf(d.p2);
+            if (d.type === 'segment') {
+              const dx = x2 - x1, dy = y2 - y1;
+              const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+              if (Math.hypot(x - x1 - t * dx, y - y1 - t * dy) <= 6) return d;
+              continue;
+            }
             if (x >= Math.min(x1, x2) - 6 && x <= Math.max(x1, x2) + 6 && y >= Math.min(y1, y2) - 6 && y <= Math.max(y1, y2) + 6) {
               return d;
             }
@@ -4072,18 +4216,138 @@
         // Resizable Data Window
         const resizer = document.getElementById('dataWindowResizer');
         const dw = document.getElementById('dataWindow');
-        let resizing = false;
-        resizer.addEventListener('mousedown', () => { resizing = true; resizer.classList.add('dragging'); });
-        resizer.addEventListener('dblclick', () => { dw.style.width = '232px'; renderAllPanes(); renderSparkline(); });
-        window.addEventListener('mousemove', (e) => {
-          if (!resizing) return;
-          const w = Math.max(185, Math.min(340, e.clientX));
-          dw.style.width = w + 'px';
-          renderAllPanes();
-          renderSparkline();
+        function fillMetrics(content, rows, width, height) {
+          // Measure the widest label/value pair at the normal font size.
+          content.classList.add('fill-metrics', 'measuring');
+          content.style.height = '';
+          content.style.zoom = '';
+          const rowWidth = rows.getBoundingClientRect().width;
+          const title = content.firstElementChild;
+          const rowHeight = rows.getBoundingClientRect().height / rows.childElementCount;
+          let zoom = 0, columns = 1;
+          for (let n = 1; n <= rows.childElementCount; n++) {
+            const gridWidth = n * rowWidth + (n - 1) * 10;
+            const gridHeight = Math.ceil(rows.childElementCount / n) * rowHeight;
+            const scale = Math.min(width / (10 + Math.max(title.scrollWidth, gridWidth)),
+              height / (6 + title.offsetHeight + gridHeight));
+            if (scale > zoom) { zoom = scale; columns = n; }
+          }
+          content.classList.remove('measuring');
+          content.style.setProperty('--cols', columns);
+          // Leave a pixel for rounding at fractional browser zoom levels.
+          zoom = Math.max(0.01, zoom * 0.99);
+          content.style.zoom = zoom;
+          content.style.height = (height / zoom) + 'px';
+        }
+        function fitSection(section) {
+          const content = section.firstElementChild;
+          content.classList.remove('compact', 'spread');
+          content.style.zoom = '';
+          content.style.height = '';
+          content.classList.remove('fill-metrics');
+          const height = section.clientHeight;
+          const width = section.clientWidth;
+          if (!section.style.height || !height || !width) return;
+
+          const metrics = content.querySelector('.metric-rows');
+          if (metrics?.childElementCount) {
+            fillMetrics(content, metrics, width, height);
+            return;
+          }
+          function fits() {
+            const rect = content.getBoundingClientRect();
+            return rect.height <= height && content.scrollWidth <= content.clientWidth;
+          }
+          if (fits()) {
+            const rows = content.querySelector('.metric-rows, #dwOrderBook');
+            if (rows && rows.childElementCount > 1 && rows.offsetHeight) {
+              const gap = parseFloat(getComputedStyle(rows.children[1]).marginTop) || 0;
+              const extra = Math.max(0, height - content.getBoundingClientRect().height);
+              content.style.setProperty('--row-gap', (gap + Math.floor(extra / (rows.childElementCount - 1))) + 'px');
+              content.classList.add('spread');
+            }
+            return;
+          }
+          content.classList.add('compact');
+          if (fits()) return;
+
+          // Zoom changes the layout width too, so additional columns can fit.
+          let low = 0, high = 1;
+          for (let i = 0; i < 10; i++) {
+            const mid = (low + high) / 2;
+            content.style.zoom = mid;
+            if (fits()) low = mid;
+            else high = mid;
+          }
+          content.style.zoom = low || high;
+        }
+        const sectionObserver = new ResizeObserver(entries => {
+          for (const { target } of entries) {
+            fitSection(target.closest('[data-size-section]'));
+          }
         });
-        window.addEventListener('mouseup', () => {
-          if (resizing) { resizing = false; resizer.classList.remove('dragging'); }
+        function bindResize(handle, panel, dimension, key) {
+          const horizontal = dimension === 'width';
+          const storageKey = 'txf_panel_' + key;
+          const minimum = horizontal ? 140 : 36;
+          const coordinate = horizontal ? 'clientX' : 'clientY';
+          let drag = null;
+          function apply(size) {
+            const pixels = size === null ? '' : Math.round(size) + 'px';
+            panel.style[dimension] = pixels || (horizontal ? '232px' : '');
+            if (!horizontal) fitSection(panel);
+            if (horizontal) {
+              dw.parentElement.style.setProperty('--data-panel-width', panel.style.width);
+              renderAllPanes();
+              renderSparkline();
+            }
+          }
+          try {
+            const saved = Number(localStorage.getItem(storageKey));
+            if (Number.isFinite(saved) && saved >= minimum) apply(saved);
+          } catch {}
+          handle.addEventListener('pointerdown', e => {
+            if (!e.isPrimary || e.button !== 0) return;
+            drag = { id: e.pointerId, start: e[coordinate], size: panel.getBoundingClientRect()[dimension] };
+            handle.setPointerCapture(e.pointerId);
+            handle.classList.add('dragging');
+          });
+          handle.addEventListener('pointermove', e => {
+            if (drag?.id !== e.pointerId) return;
+            const size = drag.size + e[coordinate] - drag.start;
+            const limit = horizontal ? window.innerWidth - (dw.classList.contains('mobile-open') ? 18 : 120) : Infinity;
+            apply(Math.max(minimum, Math.min(limit, size)));
+          });
+          handle.addEventListener('lostpointercapture', () => {
+            drag = null;
+            handle.classList.remove('dragging');
+            try { localStorage.setItem(storageKey, parseFloat(panel.style[dimension]) || 0); } catch {}
+          });
+          handle.addEventListener('dblclick', () => {
+            apply(null);
+            try { localStorage.removeItem(storageKey); } catch {}
+          });
+        }
+        bindResize(resizer, dw, 'width', 'width');
+        dw.querySelectorAll('[data-size-section]').forEach(section => {
+          const handle = document.createElement('div');
+          handle.className = 'section-resizer';
+          handle.title = '上下拖曳調整高度，雙擊恢復預設';
+          section.after(handle);
+          const rows = section.querySelector('.metric-rows');
+          if (rows) {
+            let lastShape = '';
+            new MutationObserver(() => {
+              const shape = Array.from(rows.children, row => Array.from(row.children,
+                cell => cell.textContent.trim().length).join(',')).join('|');
+              if (shape === lastShape) return;
+              lastShape = shape;
+              fitSection(section);
+            }).observe(rows, { childList: true, subtree: true, characterData: true });
+          }
+          sectionObserver.observe(section);
+          sectionObserver.observe(section.firstElementChild);
+          bindResize(handle, section, 'height', section.dataset.sizeSection);
         });
 
         // Bottom nav controls
@@ -4258,6 +4522,7 @@
             if (!state.dataStore[state.contract]) state.dataStore[state.contract] = {};
             state.dataStore[state.contract][activePane.tf] = parsed;
             activePane.rightOffset = 0;
+            activePane.stickyCrosshair = false;
             activePane.hoverIndex = null;
             const msg = document.getElementById('csvPreviewMsg');
             msg.textContent = `已匯入 ${parsed.length} 根 K 棒至目前週期（${activePane.tf}）`;
@@ -4286,12 +4551,16 @@
             e.preventDefault();
             const pane = state.panes[state.activePaneId];
             const bars = getVisibleBars(pane);
-            const cur = pane.hoverIndex !== null ? pane.hoverIndex : bars.length - 1;
+            if (!bars.length) return;
+            const bounds = getSliceBounds(pane, bars);
+            const cur = pane.hoverIndex !== null && pane.hoverIndex >= bounds.startIdx && pane.hoverIndex < bounds.endIdx
+              ? pane.hoverIndex : bounds.endIdx - 1;
             const next = Math.max(0, Math.min(bars.length - 1, cur + (e.key === 'ArrowLeft' ? -1 : 1)));
-            pane.hoverIndex = next;
+            if (next < bounds.startIdx) pane.rightOffset += bounds.startIdx - next;
+            if (next >= bounds.endIdx) pane.rightOffset -= next - bounds.endIdx + 1;
             pane.stickyCrosshair = true;
-            renderPane(state.activePaneId);
-            updateDataWindowFromActivePane();
+            focusChartBar(pane, next);
+            renderSparkline();
           }
         });
 
