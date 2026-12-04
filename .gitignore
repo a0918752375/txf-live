@@ -3,3 +3,4 @@ scripts/fetch_status.log
 scripts/*.bat
 scripts/__pycache__/
 *.pyc
+stock_db/
