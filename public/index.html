@@ -3653,7 +3653,7 @@
             volume: msg.totalVol ?? prevQ.volume ?? null,
             time: msg.time || prevQ.time || ''
           });
-          state.sectorBoard.lastFetchStr = msg.time || new Date().toTimeString().slice(0, 8);
+          state.sectorBoard.lastFetchStr = new Date().toTimeString().slice(0, 8);
           scheduleSectorTableRender();
 
           if (isStockMode() && state.stockSymbol === msg.symbol) {
