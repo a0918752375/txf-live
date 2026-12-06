@@ -947,6 +947,28 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
             headers={"Cache-Control": "no-store"},
         )
 
+    async def handle_backtest(_request: web.Request) -> web.Response:
+        path = os.path.join(PUBLIC_DIR, "backtest.html")
+        with open(path, "r", encoding="utf-8") as f:
+            html = f.read()
+        return web.Response(
+            text=html,
+            content_type="text/html",
+            charset="utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def handle_backtest_worker(_request: web.Request) -> web.Response:
+        path = os.path.join(PUBLIC_DIR, "backtest_worker.js")
+        with open(path, "r", encoding="utf-8") as f:
+            js = f.read()
+        return web.Response(
+            text=js,
+            content_type="application/javascript",
+            charset="utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
+
     async def handle_status(_request: web.Request) -> web.Response:
         return web.json_response(
             {
@@ -1147,6 +1169,9 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         return _handler
 
     app.router.add_get("/", handle_index)
+    app.router.add_get("/backtest", handle_backtest)
+    app.router.add_get("/backtest.html", handle_backtest)
+    app.router.add_get("/backtest_worker.js", handle_backtest_worker)
     app.router.add_get("/favicon.ico", make_static_handler("favicon.ico", "image/x-icon"))
     app.router.add_get("/app_icon.png", make_static_handler("app_icon.png", "image/png"))
     app.router.add_get("/api/bridge-status", handle_status)

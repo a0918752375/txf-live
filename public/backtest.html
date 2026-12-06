@@ -1,0 +1,1248 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TX 均線與K棒策略回測實驗室</title>
+  <link rel="icon" type="image/png" href="/app_icon.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-app: #0b0f17;
+      --bg-panel: #111827;
+      --bg-card: #141c2c;
+      --bg-input: #0d1422;
+      --border: #223047;
+      --text-main: #e5ecf6;
+      --text-muted: #8ea0b8;
+      --bull: #ef5350;
+      --bear: #26a69a;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      height: 100%;
+    }
+    .tabular {
+      font-family: 'JetBrains Mono', 'Noto Sans TC', monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0d1320; }
+    ::-webkit-scrollbar-thumb { background: #273752; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #384e73; }
+    .ctl-input, .ctl-select {
+      background: var(--bg-input);
+      border: 1px solid #2b3a55;
+      color: var(--text-main);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      outline: none;
+      width: 100%;
+    }
+    .ctl-input:focus, .ctl-select:focus {
+      border-color: #f59e0b;
+    }
+    .section-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .chk-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: #d6e0f0;
+      cursor: pointer;
+      user-select: none;
+    }
+    .chk-row input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: #f59e0b;
+      flex-shrink: 0;
+    }
+    .kpi-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+    }
+    .tab-btn {
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      transition: all 0.15s;
+    }
+    .tab-btn.active {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+    .tab-btn:not(.active):hover {
+      background: rgba(51, 65, 85, 0.4);
+      color: #f1f5f9;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden">
+
+  <!-- TOP HEADER -->
+  <header class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#101726] border-b border-[#223047] shrink-0">
+    <div class="flex items-center gap-3 flex-wrap">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center justify-center px-2 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-xs">TX 回測</span>
+        <h1 class="text-sm font-bold tracking-tight text-slate-100">期貨均線＋K棒 自動回測實驗室</h1>
+        <span class="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">獨立分頁・不影響即時看盤效能</span>
+      </div>
+      <!-- Quick Presets -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="text-[11px] text-slate-400">快速範本:</span>
+        <button data-preset="triTrend" class="preset-btn px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 transition">🔥 三線多排順勢</button>
+        <button data-preset="triPullback" class="preset-btn px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-200 transition">🎯 三線回踩接多</button>
+        <button data-preset="goldenCandle" class="preset-btn px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-200 transition">⚡ 金叉＋強勢實體K</button>
+        <button data-preset="daytrade5m" class="preset-btn px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-200 transition">🌙 5分K當沖不留倉</button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btnRunFilterLab" type="button" class="px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/55 transition shadow-sm" title="以基準「純三線多排」為對照，自動依序測試加上 11 種 K 棒／均線條件，直接比較哪個賺更多！">🧪 一鍵對比「三線＋濾網」誰最賺</button>
+      <button id="btnRunBacktest" type="button" class="px-3.5 py-1.5 rounded-md text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow-sm">▶ 執行策略回測</button>
+      <a href="/" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">← 返回即時看盤</a>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT SPLIT -->
+  <div class="flex flex-1 min-h-0 flex-col lg:flex-row">
+
+    <!-- LEFT STRATEGY SIDEBAR -->
+    <aside class="w-full lg:w-[340px] xl:w-[365px] shrink-0 bg-[#0e1420] border-b lg:border-b-0 lg:border-r border-[#223047] overflow-y-auto p-3 space-y-2.5">
+
+      <!-- 1. Market & Range -->
+      <div class="section-card space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-amber-300">① 商品・時框・回測區間</span>
+          <span id="dataInfoTag" class="text-[10px] text-slate-400 tabular">TXF 2001~2026</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">期貨商品</label>
+            <select id="cfgSymbol" class="ctl-select">
+              <option value="TXF">TXF 大台 ($200/點)</option>
+              <option value="MXF">MXF 小台 ($50/點)</option>
+              <option value="TMF">TMF 微台 ($10/點)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">K 棒週期</label>
+            <select id="cfgTf" class="ctl-select">
+              <option value="5m">5 分 K</option>
+              <option value="15m" selected>15 分 K</option>
+              <option value="30m">30 分 K</option>
+              <option value="60m">60 分 K</option>
+              <option value="1d">日 K (1D)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">起始年份</label>
+            <select id="cfgStartYear" class="ctl-select tabular"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">結束年份</label>
+            <select id="cfgEndYear" class="ctl-select tabular"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">交易盤別</label>
+            <select id="cfgSession" class="ctl-select">
+              <option value="all" selected>全盤（日＋夜盤）</option>
+              <option value="day">僅日盤 (08:45~13:45)</option>
+              <option value="night">僅夜盤 (15:00~05:00)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">操作方向</label>
+            <select id="cfgDirection" class="ctl-select">
+              <option value="long" selected>僅做多（三線多排）</option>
+              <option value="both">雙向多空對稱</option>
+              <option value="short">僅做空（三線空排）</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Moving Average Rules -->
+      <div class="section-card space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-sky-300">② 均線條件 (MA)</span>
+          <select id="cfgMaType" class="ctl-select !w-auto !py-0.5 text-[11px]">
+            <option value="SMA" selected>SMA 簡單均線</option>
+            <option value="EMA">EMA 指數均線</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] text-amber-300 mb-0.5">短均 MA1</label>
+            <input id="cfgMa1" type="number" min="2" max="240" value="5" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-sky-300 mb-0.5">中均 MA2</label>
+            <input id="cfgMa2" type="number" min="3" max="360" value="20" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-purple-300 mb-0.5">長均 MA3</label>
+            <input id="cfgMa3" type="number" min="5" max="600" value="60" class="ctl-input tabular" />
+          </div>
+        </div>
+        <div class="space-y-1.5 pt-1">
+          <label class="chk-row"><input id="chkTriAlign" type="checkbox" checked /><span>三線多/空排（<span id="lblAlignDesc">MA5 &gt; MA20 &gt; MA60</span>）</span></label>
+          <label class="chk-row"><input id="chkFreshAlign" type="checkbox" /><span>只在「剛排成三線」首根出手（避免半山腰追價）</span></label>
+          <label class="chk-row"><input id="chkGoldenCross" type="checkbox" /><span>均線交叉確認（短均 MA1 剛上穿/下穿 MA2）</span></label>
+          <label class="chk-row"><input id="chkSlopeAll" type="checkbox" checked /><span>三條均線斜率全部同向（本根 &gt; 前 <input id="cfgSlopeBars" type="number" min="1" max="10" value="1" class="inline-block w-10 px-1 py-0 bg-[#090d16] border border-slate-700 rounded text-center text-[11px] tabular" /> 根）</span></label>
+          <label class="chk-row"><input id="chkSlopeSlow" type="checkbox" /><span>僅要求中長均（MA2 與 MA3）斜率同向</span></label>
+          <label class="chk-row"><input id="chkMaExpand" type="checkbox" /><span>均線發散中（|MA1 - MA2| 距離擴大）</span></label>
+        </div>
+      </div>
+
+      <!-- 3. Candlestick Filters -->
+      <div class="section-card space-y-2">
+        <div class="text-xs font-bold text-rose-300">③ 搭配 K 棒濾網條件 (Candle)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">收盤價與均線位置</label>
+            <select id="cfgCloseAboveMa" class="ctl-select">
+              <option value="none">不限位置</option>
+              <option value="ma1" selected>站穩短均 MA1 同側</option>
+              <option value="all">站穩三條均線同側</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">實體佔比下限 (%)</label>
+            <input id="cfgMinBodyRatio" type="number" min="0" max="100" step="5" value="40" class="ctl-input tabular" title="0 表示不限，例如 50 表示實體需佔整根 K 棒震幅一半以上" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">反向影線上限 (%)</label>
+            <input id="cfgMaxWickRatio" type="number" min="5" max="100" step="5" value="100" class="ctl-input tabular" title="100 表示不限；做多時過濾上影線超過此比例的出貨 K" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">突破近 N 根高低 (0=不限)</label>
+            <input id="cfgBreakoutN" type="number" min="0" max="60" value="0" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">距 MA2 最大乖離 (% 0=不限)</label>
+            <input id="cfgMaxBiasPct" type="number" min="0" max="10" step="0.1" value="0" class="ctl-input tabular" title="例如 0.8 表示價格偏離中均線超過 0.8% 不追高" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">成交量倍數 (vs 20均量)</label>
+            <input id="cfgMinVolRatio" type="number" min="0" max="10" step="0.1" value="0" class="ctl-input tabular" title="0 表示不看成交量，1.2 表示需大於近 20 根均量 1.2 倍" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">實體最少點數 (0=不限)</label>
+            <input id="cfgMinBodyPts" type="number" min="0" max="500" step="1" value="0" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">K棒振幅上限 (0=不限)</label>
+            <input id="cfgMaxRangePts" type="number" min="0" max="1500" step="10" value="0" class="ctl-input tabular" title="過濾極端長K插針避免滑價與追高" />
+          </div>
+        </div>
+        <div class="space-y-1.5 pt-0.5">
+          <label class="chk-row"><input id="chkCandleColor" type="checkbox" checked /><span>紅/黑 K 確認（做多收紅K `C &gt; O`、做空收黑K `C &lt; O`）</span></label>
+          <label class="chk-row"><input id="chkPrevBreakClose" type="checkbox" /><span>收盤吞噬突破前一根高/低點（C &gt; 前高 / C &lt; 前低）</span></label>
+          <label class="chk-row"><input id="chkPullbackBounce" type="checkbox" /><span>回踩支撐後轉強（本根或前根低點碰到 MA1/MA2 後站回）</span></label>
+        </div>
+      </div>
+
+      <!-- 4. Exit, Stops & Cost -->
+      <div class="section-card space-y-2">
+        <div class="text-xs font-bold text-emerald-300">④ 出場機制・停損停利・交易成本</div>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="col-span-2">
+            <label class="block text-[10px] text-slate-400 mb-0.5">均線平倉條件</label>
+            <select id="cfgExitMode" class="ctl-select">
+              <option value="closeBelowMa1">收盤跌破/站上 MA1 出場</option>
+              <option value="closeBelowMa2" selected>收盤跌破/站上 MA2 (防洗盤波段) 出場</option>
+              <option value="breakTriAlign">三線多/空排被破壞時出場</option>
+              <option value="deathCross">短中均死亡/黃金交叉時出場</option>
+              <option value="none">不使用均線出場（僅靠停損／停利／收盤）</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">固定停損 (點 0=不設)</label>
+            <input id="cfgStopLossPts" type="number" min="0" max="2000" step="5" value="80" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">固定停利 (點 0=不設)</label>
+            <input id="cfgTakeProfitPts" type="number" min="0" max="5000" step="10" value="0" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">移停啟動獲利 (點 0=關閉)</label>
+            <input id="cfgTrailTriggerPts" type="number" min="0" max="2000" step="10" value="0" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">移停回吐距離 (點)</label>
+            <input id="cfgTrailDistPts" type="number" min="0" max="1000" step="5" value="40" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">來回手續費+稅+滑價 (點)</label>
+            <input id="cfgCostPts" type="number" min="0" max="30" step="0.5" value="3" class="ctl-input tabular" title="台指期來回手續費+期交稅約1~1.5點，含滑價實戰建議設 3~4 點" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">成交口數 / 進場價</label>
+            <div class="flex gap-1">
+              <input id="cfgLots" type="number" min="1" max="50" value="1" class="ctl-input tabular !w-14" />
+              <select id="cfgFillMode" class="ctl-select text-[11px]" title="次根開盤成交最貼近實盤且無未來函數偷看收盤價誤差">
+                <option value="nextOpen" selected>次根開盤</option>
+                <option value="close">當根收盤</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <label class="chk-row pt-0.5"><input id="chkDayCloseFlat" type="checkbox" /><span>日盤收盤前（13:35–13:45）強制平倉當沖</span></label>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE -->
+    <main class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#0b0f17]">
+
+      <!-- Status & Sub-tabs bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#0f1623] border-b border-[#223047] shrink-0">
+        <div class="flex items-center gap-1.5">
+          <button class="tab-btn active" data-tab="charts">📈 資金曲線與 K 線複盤</button>
+          <button class="tab-btn" data-tab="filterLab">🧪 濾網加成比較實驗室 <span id="labBadgeCount" class="hidden ml-1 px-1.5 py-0.2 rounded bg-sky-500/25 text-sky-300 text-[10px]">12組</span></button>
+          <button class="tab-btn" data-tab="trades">📋 逐筆交易明細 <span id="tradesBadgeCount" class="ml-1 px-1.5 py-0.2 rounded bg-slate-700 text-slate-200 text-[10px] tabular">0</span></button>
+        </div>
+        <div id="statusBarText" class="text-[11px] text-slate-400 tabular">準備就緒，點選「執行策略回測」或「一鍵對比濾網」開始驗證。</div>
+      </div>
+
+      <!-- KPI CARDS -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 px-4 py-2.5 shrink-0 border-b border-[#1c283d]">
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">總淨損益（扣成本）</div>
+          <div id="kpiNetPts" class="text-base font-bold tabular text-slate-200">--</div>
+          <div id="kpiNetTwd" class="text-[10px] tabular text-slate-400">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">勝率 / 交易次數</div>
+          <div id="kpiWinRate" class="text-base font-bold tabular text-slate-200">--</div>
+          <div id="kpiWinLossCnt" class="text-[10px] tabular text-slate-400">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">獲利因子 (PF) / 賺賠比</div>
+          <div id="kpiPF" class="text-base font-bold tabular text-slate-200">--</div>
+          <div id="kpiPayoff" class="text-[10px] tabular text-slate-400">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">最大回落 (MDD)</div>
+          <div id="kpiMddPts" class="text-base font-bold tabular text-emerald-400">--</div>
+          <div id="kpiMddTwd" class="text-[10px] tabular text-slate-400">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">單筆期望值 / 風報比</div>
+          <div id="kpiExpectancy" class="text-base font-bold tabular text-slate-200">--</div>
+          <div id="kpiRetDd" class="text-[10px] tabular text-slate-400">--</div>
+        </div>
+        <div class="kpi-card">
+          <div class="text-[10px] text-slate-400">平均勝敗 & 連敗紀錄</div>
+          <div id="kpiAvgWL" class="text-xs font-bold tabular text-slate-200 mt-0.5">--</div>
+          <div id="kpiStreaks" class="text-[10px] tabular text-slate-400 mt-0.5">--</div>
+        </div>
+      </div>
+
+      <!-- TAB 1: CHARTS -->
+      <div id="panelCharts" class="flex-1 min-h-0 flex flex-col gap-2 p-3 overflow-hidden">
+        <!-- Equity Curve Canvas -->
+        <div class="h-[34%] min-h-[155px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
+          <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
+            <div class="flex items-center gap-3">
+              <span class="font-bold text-amber-300">累計淨損益曲線 (Equity) &amp; 回撤區 (Drawdown)</span>
+              <span id="eqHoverInfo" class="text-slate-400 tabular">移動滑鼠可查看各時間點累計損益</span>
+            </div>
+            <span class="text-[10px] text-slate-400">單位：指數點數（已扣設定交易成本）</span>
+          </div>
+          <div class="relative flex-1 min-h-0">
+            <canvas id="equityCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+        <!-- Trade Replay Candle Chart -->
+        <div class="flex-1 min-h-[220px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
+            <div class="flex items-center gap-3 flex-wrap">
+              <span class="font-bold text-sky-300">策略進出場 K 線複盤圖</span>
+              <span class="inline-flex items-center gap-1.5 text-[10px]">
+                <span class="text-amber-300">━ MA1(<span id="lblLegendMa1">5</span>)</span>
+                <span class="text-sky-300">━ MA2(<span id="lblLegendMa2">20</span>)</span>
+                <span class="text-purple-300">━ MA3(<span id="lblLegendMa3">60</span>)</span>
+              </span>
+              <span id="klineHoverInfo" class="text-slate-400 tabular">滾輪縮放、拖曳平移，或在明細表點擊任意筆數定位</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btnPrevTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">◀ 上一筆</button>
+              <span id="lblFocusTrade" class="text-[10px] text-amber-200 tabular px-1">--</span>
+              <button id="btnNextTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">下一筆 ▶</button>
+            </div>
+          </div>
+          <div class="relative flex-1 min-h-0">
+            <canvas id="klineCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: FILTER COMPARISON LAB -->
+      <div id="panelFilterLab" class="hidden flex-1 min-h-0 flex-col p-3 overflow-hidden">
+        <div class="bg-[#111827] border border-[#223047] rounded-lg flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#1f2c42] shrink-0">
+            <div>
+              <div class="text-xs font-bold text-sky-300">🧪 三線多/空排 ＋ 各類 K 棒與均線濾網「A/B 對照表」</div>
+              <div id="labSubtitle" class="text-[11px] text-slate-400 mt-0.5">以「純三線排列進場」當基準線（Baseline），逐一加入常見濾網條件，幫您直接找出哪些條件能多賺或降低回落。</div>
+            </div>
+            <button id="btnRerunLabInside" class="px-3 py-1 rounded text-xs font-bold bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/50 transition">重新掃描對照</button>
+          </div>
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-[#151e30] text-[11px] text-slate-300 border-b border-[#253550]">
+                <tr>
+                  <th class="py-2 px-3">排名 / 策略組合條件</th>
+                  <th class="py-2 px-2 text-right">交易數</th>
+                  <th class="py-2 px-2 text-right">勝率</th>
+                  <th class="py-2 px-2 text-right">總淨損益(點)</th>
+                  <th class="py-2 px-2 text-right">vs 基準增減</th>
+                  <th class="py-2 px-2 text-right">獲利因子 PF</th>
+                  <th class="py-2 px-2 text-right">最大回落 MDD</th>
+                  <th class="py-2 px-2 text-right">單筆期望值</th>
+                  <th class="py-2 px-3 text-center">套用</th>
+                </tr>
+              </thead>
+              <tbody id="filterLabBody" class="divide-y divide-[#1b273c]">
+                <tr>
+                  <td colspan="9" class="py-12 text-center text-slate-400 text-xs">尚未執行比較實驗室，請點擊上方「🧪 一鍵對比『三線＋濾網』誰最賺」。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: TRADES LIST -->
+      <div id="panelTrades" class="hidden flex-1 min-h-0 flex-col p-3 overflow-hidden">
+        <div class="bg-[#111827] border border-[#223047] rounded-lg flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div class="flex items-center justify-between px-4 py-2 border-b border-[#1f2c42] shrink-0">
+            <div class="text-xs font-bold text-slate-200">逐筆交易明細（點擊任一筆可直接跳轉至 K 線圖複盤位置）</div>
+            <div class="flex items-center gap-2">
+              <select id="tradeSideFilter" class="ctl-select !w-auto !py-0.5 text-[11px]">
+                <option value="all">全部交易</option>
+                <option value="win">只看獲利單</option>
+                <option value="loss">只看虧損單</option>
+              </select>
+              <button id="btnExportTradesCsv" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">匯出 CSV</button>
+            </div>
+          </div>
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs tabular">
+              <thead class="sticky top-0 bg-[#151e30] text-[11px] text-slate-300 border-b border-[#253550]">
+                <tr>
+                  <th class="py-2 px-3">#</th>
+                  <th class="py-2 px-2">方向</th>
+                  <th class="py-2 px-2">進場時間</th>
+                  <th class="py-2 px-2 text-right">進場價</th>
+                  <th class="py-2 px-2">出場時間</th>
+                  <th class="py-2 px-2 text-right">出場價</th>
+                  <th class="py-2 px-2 text-right">淨損益(點)</th>
+                  <th class="py-2 px-2 text-right">淨損益(NT$)</th>
+                  <th class="py-2 px-2 text-right">累計(點)</th>
+                  <th class="py-2 px-2 text-right">持倉K數</th>
+                  <th class="py-2 px-3">出場原因</th>
+                </tr>
+              </thead>
+              <tbody id="tradesTableBody" class="divide-y divide-[#1b273c]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const worker = new Worker('/backtest_worker.js');
+      let reqCounter = 0;
+      let latestResult = null;
+      let latestLab = null;
+      let activeTab = 'charts';
+      let focusedTradeIdx = -1;
+
+      // K-line viewport state
+      const chartView = {
+        rightOffset: 0,
+        visibleCount: 150,
+        hoverIdx: null,
+        dragging: false,
+        dragStartX: 0,
+        dragStartOffset: 0,
+      };
+
+      const el = (id) => document.getElementById(id);
+
+      // Populate year selectors (2001 .. 2026)
+      (function initYearOptions() {
+        const sSel = el('cfgStartYear');
+        const eSel = el('cfgEndYear');
+        for (let y = 2001; y <= 2026; y++) {
+          const opt1 = document.createElement('option');
+          opt1.value = y; opt1.textContent = `${y} 年`;
+          if (y === 2023) opt1.selected = true;
+          sSel.appendChild(opt1);
+
+          const opt2 = document.createElement('option');
+          opt2.value = y; opt2.textContent = `${y} 年`;
+          if (y === 2026) opt2.selected = true;
+          eSel.appendChild(opt2);
+        }
+      })();
+
+      function updateDynamicLabels() {
+        const m1 = Number(el('cfgMa1').value) || 5;
+        const m2 = Number(el('cfgMa2').value) || 20;
+        const m3 = Number(el('cfgMa3').value) || 60;
+        const dir = el('cfgDirection').value;
+        el('lblAlignDesc').textContent = dir === 'short'
+          ? `MA${m1} < MA${m2} < MA${m3}`
+          : `MA${m1} > MA${m2} > MA${m3}`;
+        el('lblLegendMa1').textContent = m1;
+        el('lblLegendMa2').textContent = m2;
+        el('lblLegendMa3').textContent = m3;
+        el('dataInfoTag').textContent = `${el('cfgSymbol').value} ${el('cfgStartYear').value}~${el('cfgEndYear').value}`;
+      }
+
+      function readConfigFromUI() {
+        let sY = Number(el('cfgStartYear').value) || 2023;
+        let eY = Number(el('cfgEndYear').value) || 2026;
+        if (sY > eY) { [sY, eY] = [eY, sY]; el('cfgStartYear').value = sY; el('cfgEndYear').value = eY; }
+        return {
+          symbol: el('cfgSymbol').value,
+          tf: el('cfgTf').value,
+          startYear: sY,
+          endYear: eY,
+          session: el('cfgSession').value,
+          direction: el('cfgDirection').value,
+          maType: el('cfgMaType').value,
+          ma1: Math.max(2, Number(el('cfgMa1').value) || 5),
+          ma2: Math.max(3, Number(el('cfgMa2').value) || 20),
+          ma3: Math.max(5, Number(el('cfgMa3').value) || 60),
+          reqTriAlign: el('chkTriAlign').checked,
+          reqFreshAlign: el('chkFreshAlign').checked,
+          reqGoldenCross: el('chkGoldenCross').checked,
+          reqSlopeAll: el('chkSlopeAll').checked,
+          slopeBars: Math.max(1, Number(el('cfgSlopeBars').value) || 1),
+          reqSlopeSlow: el('chkSlopeSlow').checked,
+          reqMaExpand: el('chkMaExpand').checked,
+          reqCloseAboveMa: el('cfgCloseAboveMa').value,
+          minBodyRatio: Number(el('cfgMinBodyRatio').value) || 0,
+          maxOpposingWickRatio: Number(el('cfgMaxWickRatio').value) || 100,
+          reqBreakoutN: Number(el('cfgBreakoutN').value) || 0,
+          maxBiasPct: Number(el('cfgMaxBiasPct').value) || 0,
+          minVolRatio: Number(el('cfgMinVolRatio').value) || 0,
+          minBodyPts: Number(el('cfgMinBodyPts').value) || 0,
+          maxRangePts: Number(el('cfgMaxRangePts').value) || 0,
+          reqCandleColor: el('chkCandleColor').checked,
+          reqPrevBreakClose: el('chkPrevBreakClose').checked,
+          reqPullbackBounce: el('chkPullbackBounce').checked,
+          exitMode: el('cfgExitMode').value,
+          stopLossPts: Number(el('cfgStopLossPts').value) || 0,
+          takeProfitPts: Number(el('cfgTakeProfitPts').value) || 0,
+          trailTriggerPts: Number(el('cfgTrailTriggerPts').value) || 0,
+          trailDistPts: Number(el('cfgTrailDistPts').value) || 0,
+          costPts: Number(el('cfgCostPts').value) || 0,
+          lots: Math.max(1, Number(el('cfgLots').value) || 1),
+          fillMode: el('cfgFillMode').value,
+          dayCloseFlat: el('chkDayCloseFlat').checked,
+        };
+      }
+
+      function applyPatchToUI(patch) {
+        // First clear optional filter controls cleanly before applying patch
+        el('chkTriAlign').checked = true;
+        el('chkFreshAlign').checked = false;
+        el('chkGoldenCross').checked = false;
+        el('chkSlopeAll').checked = false;
+        el('chkSlopeSlow').checked = false;
+        el('chkMaExpand').checked = false;
+        el('cfgCloseAboveMa').value = 'none';
+        el('cfgMinBodyRatio').value = 0;
+        el('cfgMaxWickRatio').value = 100;
+        el('cfgBreakoutN').value = 0;
+        el('cfgMaxBiasPct').value = 0;
+        el('cfgMinVolRatio').value = 0;
+        el('cfgMinBodyPts').value = 0;
+        el('cfgMaxRangePts').value = 0;
+        el('chkCandleColor').checked = false;
+        el('chkPrevBreakClose').checked = false;
+        el('chkPullbackBounce').checked = false;
+
+        if ('reqTriAlign' in patch) el('chkTriAlign').checked = !!patch.reqTriAlign;
+        if ('reqFreshAlign' in patch) el('chkFreshAlign').checked = !!patch.reqFreshAlign;
+        if ('reqGoldenCross' in patch) el('chkGoldenCross').checked = !!patch.reqGoldenCross;
+        if ('reqSlopeAll' in patch) el('chkSlopeAll').checked = !!patch.reqSlopeAll;
+        if ('reqSlopeSlow' in patch) el('chkSlopeSlow').checked = !!patch.reqSlopeSlow;
+        if ('reqMaExpand' in patch) el('chkMaExpand').checked = !!patch.reqMaExpand;
+        if ('reqCloseAboveMa' in patch) el('cfgCloseAboveMa').value = patch.reqCloseAboveMa;
+        if ('minBodyRatio' in patch) el('cfgMinBodyRatio').value = patch.minBodyRatio;
+        if ('maxOpposingWickRatio' in patch) el('cfgMaxWickRatio').value = patch.maxOpposingWickRatio;
+        if ('reqBreakoutN' in patch) el('cfgBreakoutN').value = patch.reqBreakoutN;
+        if ('maxBiasPct' in patch) el('cfgMaxBiasPct').value = patch.maxBiasPct;
+        if ('minVolRatio' in patch) el('cfgMinVolRatio').value = patch.minVolRatio;
+        if ('minBodyPts' in patch) el('cfgMinBodyPts').value = patch.minBodyPts;
+        if ('maxRangePts' in patch) el('cfgMaxRangePts').value = patch.maxRangePts;
+        if ('reqCandleColor' in patch) el('chkCandleColor').checked = !!patch.reqCandleColor;
+        if ('reqPrevBreakClose' in patch) el('chkPrevBreakClose').checked = !!patch.reqPrevBreakClose;
+        if ('reqPullbackBounce' in patch) el('chkPullbackBounce').checked = !!patch.reqPullbackBounce;
+        if ('dayCloseFlat' in patch) el('chkDayCloseFlat').checked = !!patch.dayCloseFlat;
+        if ('tf' in patch) el('cfgTf').value = patch.tf;
+        if ('session' in patch) el('cfgSession').value = patch.session;
+        if ('direction' in patch) el('cfgDirection').value = patch.direction;
+        if ('exitMode' in patch) el('cfgExitMode').value = patch.exitMode;
+        if ('stopLossPts' in patch) el('cfgStopLossPts').value = patch.stopLossPts;
+        if ('takeProfitPts' in patch) el('cfgTakeProfitPts').value = patch.takeProfitPts;
+        if ('trailTriggerPts' in patch) el('cfgTrailTriggerPts').value = patch.trailTriggerPts;
+        if ('trailDistPts' in patch) el('cfgTrailDistPts').value = patch.trailDistPts;
+        if ('ma1' in patch) el('cfgMa1').value = patch.ma1;
+        if ('ma2' in patch) el('cfgMa2').value = patch.ma2;
+        if ('ma3' in patch) el('cfgMa3').value = patch.ma3;
+        updateDynamicLabels();
+      }
+
+      const PRESETS = {
+        triTrend: {
+          tf: '15m', session: 'all', direction: 'long', ma1: 5, ma2: 20, ma3: 60,
+          reqTriAlign: true, reqSlopeAll: true, reqCloseAboveMa: 'ma1', reqCandleColor: true, minBodyRatio: 40,
+          exitMode: 'closeBelowMa2', stopLossPts: 80, takeProfitPts: 0, trailTriggerPts: 0, dayCloseFlat: false,
+        },
+        triPullback: {
+          tf: '15m', session: 'all', direction: 'long', ma1: 5, ma2: 20, ma3: 60,
+          reqTriAlign: true, reqSlopeSlow: true, reqPullbackBounce: true, reqCandleColor: true, minBodyRatio: 35,
+          exitMode: 'closeBelowMa2', stopLossPts: 70, takeProfitPts: 0, trailTriggerPts: 120, trailDistPts: 45, dayCloseFlat: false,
+        },
+        goldenCandle: {
+          tf: '30m', session: 'all', direction: 'both', ma1: 5, ma2: 20, ma3: 60,
+          reqTriAlign: true, reqGoldenCross: true, reqCandleColor: true, minBodyRatio: 50, maxOpposingWickRatio: 35,
+          exitMode: 'closeBelowMa2', stopLossPts: 90, takeProfitPts: 0, trailTriggerPts: 0, dayCloseFlat: false,
+        },
+        daytrade5m: {
+          tf: '5m', session: 'day', direction: 'both', ma1: 5, ma2: 20, ma3: 60,
+          reqTriAlign: true, reqSlopeAll: true, reqBreakoutN: 5, reqCandleColor: true, minBodyRatio: 45,
+          exitMode: 'closeBelowMa1', stopLossPts: 50, takeProfitPts: 0, trailTriggerPts: 80, trailDistPts: 30, dayCloseFlat: true,
+        },
+      };
+
+      function fmtSignPts(v) {
+        const n = Number(v) || 0;
+        const abs = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+        return n > 0 ? `+${abs} 點` : (n < 0 ? `-${abs} 點` : '0 點');
+      }
+      function fmtTwd(v) {
+        const n = Math.round(Number(v) || 0);
+        const abs = Math.abs(n).toLocaleString('en-US');
+        return n > 0 ? `+NT$${abs}` : (n < 0 ? `-NT$${abs}` : 'NT$0');
+      }
+
+      function switchTab(tabId) {
+        activeTab = tabId;
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.tab === tabId);
+        });
+        el('panelCharts').classList.toggle('hidden', tabId !== 'charts');
+        el('panelCharts').classList.toggle('flex', tabId === 'charts');
+        el('panelFilterLab').classList.toggle('hidden', tabId !== 'filterLab');
+        el('panelFilterLab').classList.toggle('flex', tabId === 'filterLab');
+        el('panelTrades').classList.toggle('hidden', tabId !== 'trades');
+        el('panelTrades').classList.toggle('flex', tabId === 'trades');
+        if (tabId === 'charts') {
+          requestAnimationFrame(() => {
+            drawEquityCanvas();
+            drawKlineCanvas();
+          });
+        }
+      }
+
+      function updateKpiCards(summary) {
+        const netEl = el('kpiNetPts');
+        netEl.textContent = fmtSignPts(summary.netPts);
+        netEl.className = `text-base font-bold tabular ${summary.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400'}`;
+        el('kpiNetTwd').textContent = fmtTwd(summary.netTwd);
+
+        el('kpiWinRate').textContent = `${summary.winRate.toFixed(1)}%`;
+        el('kpiWinLossCnt').textContent = `共 ${summary.totalTrades} 筆（${summary.winCount}勝 / ${summary.lossCount}敗）`;
+
+        const pfEl = el('kpiPF');
+        pfEl.textContent = summary.profitFactor.toFixed(2);
+        pfEl.className = `text-base font-bold tabular ${summary.profitFactor >= 1.3 ? 'text-amber-300' : (summary.profitFactor >= 1 ? 'text-slate-200' : 'text-emerald-400')}`;
+        el('kpiPayoff').textContent = `均賺÷均賠 = ${summary.payoffRatio.toFixed(2)}`;
+
+        el('kpiMddPts').textContent = `-${summary.maxDdPts.toLocaleString()} 點`;
+        el('kpiMddTwd').textContent = `-${fmtTwd(summary.maxDdTwd).replace(/^[+-]/, '')}`;
+
+        const expEl = el('kpiExpectancy');
+        expEl.textContent = `${fmtSignPts(summary.avgPtsPerTrade)} / 筆`;
+        expEl.className = `text-base font-bold tabular ${summary.avgPtsPerTrade >= 0 ? 'text-rose-400' : 'text-emerald-400'}`;
+        el('kpiRetDd').textContent = `總淨利÷MDD = ${summary.returnDdRatio.toFixed(2)} ｜ 均持 ${summary.avgHoldBars} K`;
+
+        el('kpiAvgWL').textContent = `均勝 +${summary.avgWinPts} / 均敗 ${summary.avgLossPts}`;
+        el('kpiStreaks').textContent = `最長連勝 ${summary.maxConsecWins} / 連敗 ${summary.maxConsecLosses}`;
+        el('tradesBadgeCount').textContent = summary.totalTrades;
+      }
+
+      function drawEquityCanvas() {
+        const canvas = el('equityCanvas');
+        if (!canvas || activeTab !== 'charts') return;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(100, Math.floor(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        const w = rect.width;
+        const h = rect.height;
+
+        ctx.fillStyle = '#0e1420';
+        ctx.fillRect(0, 0, w, h);
+
+        if (!latestResult || !latestResult.equityCurve || latestResult.equityCurve.length < 2) {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('尚無交易資料，請執行策略回測', w / 2, h / 2);
+          return;
+        }
+
+        const curve = latestResult.equityCurve;
+        const padL = 56, padR = 16, padT = 14, padB = 22;
+        const cw = w - padL - padR;
+        const ch = h - padT - padB;
+        const eqH = ch * 0.72;
+        const ddTop = padT + eqH + 8;
+        const ddH = ch - eqH - 8;
+
+        let minP = 0, maxP = 0, maxDd = 1;
+        for (const pt of curve) {
+          if (pt.pts < minP) minP = pt.pts;
+          if (pt.pts > maxP) maxP = pt.pts;
+          if (pt.ddPts > maxDd) maxDd = pt.ddPts;
+        }
+        const span = Math.max(10, maxP - minP);
+        minP -= span * 0.08;
+        maxP += span * 0.08;
+
+        const xAt = (i) => padL + (i / (curve.length - 1)) * cw;
+        const yEq = (v) => padT + (1 - (v - minP) / (maxP - minP)) * eqH;
+        const yDd = (dd) => ddTop + (dd / maxDd) * ddH;
+
+        // Grid & zero line
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 3; g++) {
+          const gy = padT + (g / 3) * eqH;
+          ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+          const val = Math.round(maxP - (g / 3) * (maxP - minP));
+          ctx.fillStyle = '#7c8ea6';
+          ctx.font = '10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(val.toString(), padL - 6, gy + 3);
+        }
+
+        const zeroY = yEq(0);
+        if (zeroY >= padT && zeroY <= padT + eqH) {
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)';
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(w - padR, zeroY); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Equity area & line
+        ctx.beginPath();
+        curve.forEach((pt, idx) => {
+          const x = xAt(idx), y = yEq(pt.pts);
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = curve[curve.length - 1].pts >= 0 ? '#fb7185' : '#34d399';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.lineTo(xAt(curve.length - 1), Math.min(padT + eqH, Math.max(padT, zeroY)));
+        ctx.lineTo(xAt(0), Math.min(padT + eqH, Math.max(padT, zeroY)));
+        ctx.closePath();
+        ctx.fillStyle = curve[curve.length - 1].pts >= 0 ? 'rgba(251, 113, 133, 0.12)' : 'rgba(52, 211, 153, 0.12)';
+        ctx.fill();
+
+        // Drawdown area below
+        ctx.beginPath();
+        ctx.moveTo(xAt(0), ddTop);
+        curve.forEach((pt, idx) => ctx.lineTo(xAt(idx), yDd(pt.ddPts)));
+        ctx.lineTo(xAt(curve.length - 1), ddTop);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.fill();
+
+        ctx.fillStyle = '#7c8ea6';
+        ctx.textAlign = 'right';
+        ctx.fillText(`-${Math.round(maxDd)}`, padL - 6, ddTop + ddH);
+      }
+
+      function drawKlineCanvas() {
+        const canvas = el('klineCanvas');
+        if (!canvas || activeTab !== 'charts') return;
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(140, Math.floor(rect.height * dpr));
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        const w = rect.width;
+        const h = rect.height;
+
+        ctx.fillStyle = '#0d1320';
+        ctx.fillRect(0, 0, w, h);
+
+        if (!latestResult || !latestResult.chartData || !latestResult.chartData.bars.length) {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '12px "Noto Sans TC", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('尚無 K 線圖資料', w / 2, h / 2);
+          return;
+        }
+
+        const { bars, ma1, ma2, ma3 } = latestResult.chartData;
+        const trades = latestResult.trades || [];
+        const total = bars.length;
+        const visCount = Math.max(30, Math.min(total, chartView.visibleCount));
+        const maxOffset = Math.max(0, total - visCount);
+        chartView.rightOffset = Math.max(0, Math.min(maxOffset, chartView.rightOffset));
+        const endIdx = total - chartView.rightOffset;
+        const startIdx = Math.max(0, endIdx - visCount);
+        const count = endIdx - startIdx;
+
+        const padL = 10, padR = 58, padT = 14, padB = 22;
+        const cw = w - padL - padR;
+        const ch = h - padT - padB;
+
+        let lo = Infinity, hi = -Infinity;
+        for (let i = startIdx; i < endIdx; i++) {
+          const b = bars[i];
+          if (b.low < lo) lo = b.low;
+          if (b.high > hi) hi = b.high;
+          if (Number.isFinite(ma1[i])) { lo = Math.min(lo, ma1[i]); hi = Math.max(hi, ma1[i]); }
+          if (Number.isFinite(ma2[i])) { lo = Math.min(lo, ma2[i]); hi = Math.max(hi, ma2[i]); }
+          if (Number.isFinite(ma3[i])) { lo = Math.min(lo, ma3[i]); hi = Math.max(hi, ma3[i]); }
+        }
+        const span = Math.max(20, hi - lo);
+        lo -= span * 0.08;
+        hi += span * 0.08;
+
+        const stepX = cw / Math.max(1, count);
+        const barW = Math.max(2, Math.min(12, stepX * 0.68));
+        const xAt = (idx) => padL + (idx - startIdx + 0.5) * stepX;
+        const yAt = (price) => padT + (1 - (price - lo) / (hi - lo)) * ch;
+
+        // Horizontal price grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+        ctx.lineWidth = 1;
+        ctx.font = '10px "JetBrains Mono", monospace';
+        for (let g = 0; g <= 4; g++) {
+          const gy = padT + (g / 4) * ch;
+          ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+          const pr = Math.round(hi - (g / 4) * (hi - lo));
+          ctx.fillStyle = '#8ea0b8';
+          ctx.textAlign = 'left';
+          ctx.fillText(pr.toLocaleString(), w - padR + 5, gy + 3);
+        }
+
+        // Draw candles
+        for (let i = startIdx; i < endIdx; i++) {
+          const b = bars[i];
+          const x = xAt(i);
+          const isUp = b.close >= b.open;
+          const color = isUp ? '#ef5350' : '#26a69a';
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, yAt(b.high));
+          ctx.lineTo(x, yAt(b.low));
+          ctx.stroke();
+
+          const yOpen = yAt(b.open);
+          const yClose = yAt(b.close);
+          const bodyTop = Math.min(yOpen, yClose);
+          const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
+          ctx.fillRect(x - barW / 2, bodyTop, barW, bodyH);
+        }
+
+        // Draw 3 MAs
+        function drawMaLine(arr, color) {
+          ctx.beginPath();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.4;
+          let started = false;
+          for (let i = startIdx; i < endIdx; i++) {
+            const v = arr[i];
+            if (!Number.isFinite(v)) { started = false; continue; }
+            const x = xAt(i), y = yAt(v);
+            if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+          }
+          ctx.stroke();
+        }
+        drawMaLine(ma3, '#c084fc');
+        drawMaLine(ma2, '#38bdf8');
+        drawMaLine(ma1, '#fbbf24');
+
+        // Draw trades visible in viewport
+        for (let tIdx = 0; tIdx < trades.length; tIdx++) {
+          const tr = trades[tIdx];
+          if (tr.exitIdx < startIdx || tr.entryIdx >= endIdx) continue;
+          const isFocused = (tIdx === focusedTradeIdx);
+          const x1 = xAt(tr.entryIdx), y1 = yAt(tr.entryPrice);
+          const x2 = xAt(tr.exitIdx), y2 = yAt(tr.exitPrice);
+          const isWin = tr.netPts >= 0;
+
+          // Connecting dashed line
+          ctx.save();
+          ctx.strokeStyle = isFocused ? '#fbbf24' : (isWin ? 'rgba(251, 113, 133, 0.7)' : 'rgba(52, 211, 153, 0.7)');
+          ctx.lineWidth = isFocused ? 2.2 : 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Entry marker
+          if (tr.entryIdx >= startIdx && tr.entryIdx < endIdx) {
+            const isLong = tr.side === '多';
+            ctx.fillStyle = isLong ? '#f59e0b' : '#38bdf8';
+            ctx.beginPath();
+            if (isLong) {
+              ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - 5, y1 + 12); ctx.lineTo(x1 + 5, y1 + 12);
+            } else {
+              ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - 5, y1 - 12); ctx.lineTo(x1 + 5, y1 - 12);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Exit marker & PnL badge
+          if (tr.exitIdx >= startIdx && tr.exitIdx < endIdx) {
+            ctx.fillStyle = isWin ? '#fb7185' : '#34d399';
+            ctx.beginPath();
+            ctx.arc(x2, y2, isFocused ? 4.5 : 3.2, 0, Math.PI * 2);
+            ctx.fill();
+            if (isFocused || count <= 180) {
+              ctx.font = 'bold 10px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.fillStyle = isWin ? '#fda4af' : '#6ee7b7';
+              ctx.fillText((tr.netPts >= 0 ? '+' : '') + tr.netPts, x2, y2 - 8);
+            }
+          }
+        }
+
+        // X-axis date ticks
+        ctx.fillStyle = '#7c8ea6';
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        const ticks = 6;
+        for (let k = 0; k < ticks; k++) {
+          const i = Math.min(endIdx - 1, Math.floor(startIdx + (k / (ticks - 1)) * (count - 1)));
+          const b = bars[i];
+          if (b) ctx.fillText(`${b.dateStr.slice(5)} ${b.timeStr}`, xAt(i), h - 6);
+        }
+
+        // Hover crosshair
+        if (chartView.hoverIdx !== null && chartView.hoverIdx >= startIdx && chartView.hoverIdx < endIdx) {
+          const hx = xAt(chartView.hoverIdx);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + ch); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      function focusOnTrade(tradeListIndex) {
+        if (!latestResult || !latestResult.trades.length) return;
+        const idx = Math.max(0, Math.min(latestResult.trades.length - 1, tradeListIndex));
+        focusedTradeIdx = idx;
+        const tr = latestResult.trades[idx];
+        el('lblFocusTrade').textContent = `#${tr.id} (${tr.side}) ${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
+
+        const total = latestResult.chartData.bars.length;
+        const midBar = Math.round((tr.entryIdx + tr.exitIdx) / 2);
+        const span = Math.max(90, Math.min(240, (tr.exitIdx - tr.entryIdx) * 3 + 60));
+        chartView.visibleCount = span;
+        const targetEnd = Math.min(total, midBar + Math.floor(span / 2));
+        chartView.rightOffset = Math.max(0, total - targetEnd);
+
+        switchTab('charts');
+      }
+
+      function renderTradesTable() {
+        const tbody = el('tradesTableBody');
+        tbody.innerHTML = '';
+        if (!latestResult || !latestResult.trades.length) {
+          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">無成交筆數（條件可能過嚴，建議放寬 K 棒或均線濾網試試）</td></tr>';
+          return;
+        }
+        const filterMode = el('tradeSideFilter').value;
+        const rows = latestResult.trades
+          .map((t, origIdx) => ({ t, origIdx }))
+          .filter(({ t }) => filterMode === 'all' || (filterMode === 'win' ? t.netPts > 0 : t.netPts <= 0));
+
+        const frag = document.createDocumentFragment();
+        // Cap initial DOM render to newest 600 rows for instant response
+        const slice = rows.slice(-600).reverse();
+        slice.forEach(({ t, origIdx }) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/50 cursor-pointer transition';
+          const pnlCls = t.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
+          const sideCls = t.side === '多' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+          tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-400">#${t.id}</td>
+            <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded text-[10px] border ${sideCls}">${t.side}</span></td>
+            <td class="py-1.5 px-2 text-slate-300">${t.entryTime}</td>
+            <td class="py-1.5 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
+            <td class="py-1.5 px-2 text-slate-300">${t.exitTime}</td>
+            <td class="py-1.5 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
+            <td class="py-1.5 px-2 text-right font-bold ${pnlCls}">${t.netPts >= 0 ? '+' : ''}${t.netPts}</td>
+            <td class="py-1.5 px-2 text-right ${pnlCls}">${fmtTwd(t.netTwd)}</td>
+            <td class="py-1.5 px-2 text-right ${t.cumPts >= 0 ? 'text-amber-300' : 'text-slate-400'}">${t.cumPts >= 0 ? '+' : ''}${t.cumPts}</td>
+            <td class="py-1.5 px-2 text-right text-slate-400">${t.holdBars}</td>
+            <td class="py-1.5 px-3 text-slate-300">${t.reason}</td>
+          `;
+          tr.addEventListener('click', () => focusOnTrade(origIdx));
+          frag.appendChild(tr);
+        });
+        tbody.appendChild(frag);
+      }
+
+      function renderFilterLab(msg) {
+        latestLab = msg;
+        const tbody = el('filterLabBody');
+        tbody.innerHTML = '';
+        el('labBadgeCount').textContent = `${msg.comparisons.length}組`;
+        el('labBadgeCount').classList.remove('hidden');
+        el('labSubtitle').textContent = `掃描區間：${msg.startDate} ~ ${msg.endDate}（${msg.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms｜已依「總淨損益(點)」由高到低排序`;
+
+        const sorted = [...msg.comparisons].sort((a, b) => b.summary.netPts - a.summary.netPts);
+        sorted.forEach((item, rank) => {
+          const s = item.summary;
+          const tr = document.createElement('tr');
+          tr.className = item.isBaseline
+            ? 'bg-amber-500/10 hover:bg-amber-500/15'
+            : 'hover:bg-slate-800/50';
+
+          const netCls = s.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
+          const deltaCls = item.isBaseline ? 'text-amber-300' : (item.deltaPts > 0 ? 'text-rose-300 font-bold' : 'text-emerald-400');
+          const deltaText = item.isBaseline ? '基準線' : `${item.deltaPts >= 0 ? '+' : ''}${item.deltaPts.toLocaleString()} 點`;
+
+          tr.innerHTML = `
+            <td class="py-2 px-3">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center justify-center w-5 h-5 rounded text-[10px] font-bold ${rank === 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${rank + 1}</span>
+                <span class="font-bold ${item.isBaseline ? 'text-amber-300' : 'text-slate-100'}">${item.title}</span>
+              </div>
+              <div class="text-[10.5px] text-slate-400 pl-7 mt-0.5">${item.desc}</div>
+            </td>
+            <td class="py-2 px-2 text-right tabular">${s.totalTrades}</td>
+            <td class="py-2 px-2 text-right tabular">${s.winRate.toFixed(1)}%</td>
+            <td class="py-2 px-2 text-right font-bold tabular ${netCls}">${fmtSignPts(s.netPts)}</td>
+            <td class="py-2 px-2 text-right tabular ${deltaCls}">${deltaText}</td>
+            <td class="py-2 px-2 text-right tabular ${s.profitFactor >= 1.3 ? 'text-amber-300 font-bold' : ''}">${s.profitFactor.toFixed(2)}</td>
+            <td class="py-2 px-2 text-right tabular text-sky-300">-${s.maxDdPts.toLocaleString()} 點</td>
+            <td class="py-2 px-2 text-right tabular ${s.avgPtsPerTrade >= 0 ? 'text-rose-300' : 'text-emerald-400'}">${fmtSignPts(s.avgPtsPerTrade)}</td>
+            <td class="py-2 px-3 text-center">
+              <button class="apply-lab-btn px-2.5 py-1 rounded text-[11px] font-semibold bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/50 transition">套用此組合</button>
+            </td>
+          `;
+          tr.querySelector('.apply-lab-btn').addEventListener('click', () => {
+            applyPatchToUI(item.patch);
+            triggerSingleBacktest();
+            switchTab('charts');
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      function triggerSingleBacktest() {
+        const cfg = readConfigFromUI();
+        reqCounter++;
+        el('statusBarText').textContent = '回測運算中…';
+        worker.postMessage({ type: 'runBacktest', reqId: reqCounter, config: cfg });
+      }
+
+      function triggerFilterLab() {
+        const cfg = readConfigFromUI();
+        reqCounter++;
+        el('statusBarText').textContent = '正在對照「純三線 vs 11種濾網組合」…';
+        switchTab('filterLab');
+        worker.postMessage({ type: 'runFilterLab', reqId: reqCounter, config: cfg });
+      }
+
+      worker.onmessage = (e) => {
+        const msg = e.data || {};
+        if (msg.type === 'progress') {
+          el('statusBarText').textContent = msg.message;
+        } else if (msg.type === 'error') {
+          el('statusBarText').textContent = `錯誤：${msg.error}`;
+        } else if (msg.type === 'backtestResult') {
+          latestResult = msg;
+          const s = msg.summary;
+          el('statusBarText').textContent = `完成！${s.startDate} ~ ${s.endDate}（共 ${s.barCount.toLocaleString()} 根 K 棒），背景運算耗時 ${msg.elapsedMs} ms`;
+          updateKpiCards(s);
+          renderTradesTable();
+          focusedTradeIdx = msg.trades.length ? msg.trades.length - 1 : -1;
+          chartView.rightOffset = 0;
+          if (msg.trades.length) {
+            const lastTr = msg.trades[msg.trades.length - 1];
+            el('lblFocusTrade').textContent = `#${lastTr.id} (${lastTr.side}) ${lastTr.netPts >= 0 ? '+' : ''}${lastTr.netPts}點`;
+          } else {
+            el('lblFocusTrade').textContent = '--';
+          }
+          drawEquityCanvas();
+          drawKlineCanvas();
+        } else if (msg.type === 'labResult') {
+          el('statusBarText').textContent = `濾網對照完成！共比較 ${msg.comparisons.length} 組策略（${msg.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms`;
+          renderFilterLab(msg);
+        }
+      };
+
+      // Event bindings
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = PRESETS[btn.dataset.preset];
+          if (p) {
+            applyPatchToUI(p);
+            triggerSingleBacktest();
+          }
+        });
+      });
+
+      ['cfgMa1', 'cfgMa2', 'cfgMa3', 'cfgDirection', 'cfgSymbol', 'cfgStartYear', 'cfgEndYear'].forEach(id => {
+        el(id).addEventListener('change', updateDynamicLabels);
+      });
+
+      el('btnRunBacktest').addEventListener('click', triggerSingleBacktest);
+      el('btnRunFilterLab').addEventListener('click', triggerFilterLab);
+      el('btnRerunLabInside').addEventListener('click', triggerFilterLab);
+      el('tradeSideFilter').addEventListener('change', renderTradesTable);
+
+      el('btnPrevTrade').addEventListener('click', () => {
+        if (!latestResult || !latestResult.trades.length) return;
+        focusOnTrade(focusedTradeIdx <= 0 ? latestResult.trades.length - 1 : focusedTradeIdx - 1);
+      });
+      el('btnNextTrade').addEventListener('click', () => {
+        if (!latestResult || !latestResult.trades.length) return;
+        focusOnTrade(focusedTradeIdx >= latestResult.trades.length - 1 ? 0 : focusedTradeIdx + 1);
+      });
+
+      el('btnExportTradesCsv').addEventListener('click', () => {
+        if (!latestResult || !latestResult.trades.length) return;
+        const header = '筆數,方向,進場時間,進場價,出場時間,出場價,原始點數,淨損益點數,淨損益台幣,累計點數,持倉K數,出場原因\n';
+        const body = latestResult.trades.map(t =>
+          `${t.id},${t.side},${t.entryTime},${t.entryPrice},${t.exitTime},${t.exitPrice},${t.rawPts},${t.netPts},${t.netTwd},${t.cumPts},${t.holdBars},${t.reason}`
+        ).join('\n');
+        const blob = new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `txf_backtest_${latestResult.config.symbol}_${latestResult.config.tf}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      // K-line pan, zoom & crosshair
+      const kCanvas = el('klineCanvas');
+      kCanvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (!latestResult || !latestResult.chartData.bars.length) return;
+        const factor = e.deltaY > 0 ? 1.18 : 0.84;
+        chartView.visibleCount = Math.max(30, Math.min(800, Math.round(chartView.visibleCount * factor)));
+        drawKlineCanvas();
+      }, { passive: false });
+
+      kCanvas.addEventListener('mousedown', (e) => {
+        chartView.dragging = true;
+        chartView.dragStartX = e.clientX;
+        chartView.dragStartOffset = chartView.rightOffset;
+      });
+      window.addEventListener('mouseup', () => { chartView.dragging = false; });
+      kCanvas.addEventListener('mousemove', (e) => {
+        if (!latestResult || !latestResult.chartData.bars.length) return;
+        const bars = latestResult.chartData.bars;
+        const rect = kCanvas.getBoundingClientRect();
+        const padL = 10, padR = 58;
+        const cw = rect.width - padL - padR;
+        const visCount = Math.max(30, Math.min(bars.length, chartView.visibleCount));
+
+        if (chartView.dragging) {
+          const dx = e.clientX - chartView.dragStartX;
+          const barDelta = Math.round((dx / Math.max(1, cw)) * visCount);
+          chartView.rightOffset = Math.max(0, Math.min(bars.length - visCount, chartView.dragStartOffset + barDelta));
+          drawKlineCanvas();
+          return;
+        }
+
+        const endIdx = bars.length - chartView.rightOffset;
+        const startIdx = Math.max(0, endIdx - visCount);
+        const count = endIdx - startIdx;
+        const rel = (e.clientX - rect.left - padL) / Math.max(1, cw);
+        const idx = Math.max(startIdx, Math.min(endIdx - 1, Math.floor(startIdx + rel * count)));
+        chartView.hoverIdx = idx;
+        const b = bars[idx];
+        const m1 = latestResult.chartData.ma1[idx];
+        const m2 = latestResult.chartData.ma2[idx];
+        const m3 = latestResult.chartData.ma3[idx];
+        if (b) {
+          el('klineHoverInfo').textContent = `${b.dateStr} ${b.timeStr} ｜ 開 ${b.open} 高 ${b.high} 低 ${b.low} 收 ${b.close} ｜ MA: ${Number.isFinite(m1) ? m1.toFixed(1) : '-'} / ${Number.isFinite(m2) ? m2.toFixed(1) : '-'} / ${Number.isFinite(m3) ? m3.toFixed(1) : '-'}`;
+        }
+        drawKlineCanvas();
+      });
+
+      el('equityCanvas').addEventListener('mousemove', (e) => {
+        if (!latestResult || !latestResult.equityCurve.length) return;
+        const curve = latestResult.equityCurve;
+        const rect = e.target.getBoundingClientRect();
+        const padL = 56, padR = 16;
+        const rel = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR)));
+        const idx = Math.min(curve.length - 1, Math.round(rel * (curve.length - 1)));
+        const pt = curve[idx];
+        const dStr = pt.ts ? new Date(pt.ts + 8 * 3600000).toISOString().slice(0, 10) : '';
+        el('eqHoverInfo').textContent = `${dStr} ｜ 累計 ${fmtSignPts(pt.pts)} ｜ 當下回撤 -${pt.ddPts} 點`;
+      });
+
+      window.addEventListener('resize', () => {
+        if (activeTab === 'charts') {
+          drawEquityCanvas();
+          drawKlineCanvas();
+        }
+      });
+
+      // Run initial default strategy automatically on load so user immediately sees results
+      updateDynamicLabels();
+      triggerSingleBacktest();
+    })();
+  </script>
+</body>
+</html>
