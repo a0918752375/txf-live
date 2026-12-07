@@ -925,6 +925,17 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, bridge.connect_sync)
+        if bridge.ready:
+            def _bg_sync():
+                try:
+                    import update_futures_data
+                    with bridge.lock:
+                        if bridge.api is not None:
+                            res = update_futures_data.sync_all_with_api(bridge.api)
+                            print(f"[歷史K線自動同步] {res}", flush=True)
+                except Exception as exc:
+                    print(f"[歷史K線自動同步失敗] {exc}", flush=True)
+            loop.run_in_executor(None, _bg_sync)
         if bridge.ready and open_browser:
             webbrowser.open("http://127.0.0.1:8765/#stock")
 
@@ -1168,6 +1179,20 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
                 return web.Response(body=f.read(), content_type=content_type, headers={"Cache-Control": "public, max-age=3600"})
         return _handler
 
+    async def handle_sync_futures(_request: web.Request) -> web.Response:
+        if not bridge.ready or bridge.api is None:
+            return web.json_response({"ok": False, "error": "Shioaji 尚未連線就緒"}, status=503)
+        loop = asyncio.get_running_loop()
+        def _do_sync():
+            import update_futures_data
+            with bridge.lock:
+                return update_futures_data.sync_all_with_api(bridge.api)
+        try:
+            res = await loop.run_in_executor(None, _do_sync)
+            return web.json_response(res, headers={"Cache-Control": "no-store"})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc)}, status=500)
+
     app.router.add_get("/", handle_index)
     app.router.add_get("/backtest", handle_backtest)
     app.router.add_get("/backtest.html", handle_backtest)
@@ -1175,6 +1200,7 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
     app.router.add_get("/favicon.ico", make_static_handler("favicon.ico", "image/x-icon"))
     app.router.add_get("/app_icon.png", make_static_handler("app_icon.png", "image/png"))
     app.router.add_get("/api/bridge-status", handle_status)
+    app.router.add_get("/api/sync-futures", handle_sync_futures)
     app.router.add_get("/api/stock-quote", handle_stock_quote)
     app.router.add_get("/api/stock-profile", handle_stock_profile)
     app.router.add_get("/api/stock-batch", handle_stock_batch)

@@ -54,6 +54,7 @@
     </div>
     <div class="flex items-center gap-2 flex-wrap">
       <input id="recordNoteInput" type="text" placeholder="選填策略名稱/備註…" class="ctl-input !w-44 text-xs !py-1.5" />
+      <button id="btnSyncData" type="button" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/45 transition" title="透過永豐 Shioaji 抓取最新 K 線至今日">🔄 同步最新資料</button>
       <button id="btnAddRecord" type="button" class="px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/55 transition disabled:opacity-40">＋ 加入紀錄清單</button>
       <button id="btnRunBacktest" type="button" class="px-4 py-1.5 rounded-md text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow-sm">▶ 執行回測</button>
       <a href="/" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">← 返回即時看盤</a>
@@ -181,6 +182,7 @@
             <button type="button" class="add-chip add-exit-btn" data-kind="stopLoss">🛑 固定停損</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="takeProfit">🎯 固定停利</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="trailingStop">📈 移動停利</button>
+            <button type="button" class="add-chip add-exit-btn" data-kind="monthlySettle">📅 第三週三結算</button>
           </div>
         </div>
       </div>
@@ -366,6 +368,7 @@
         { id: nextCondId++, kind: 'longCandleDefense', enabled: true, minBodyPts: 35, trailOnly: true },
         { id: nextCondId++, kind: 'breakMa', enabled: true, maIdx: 2 },
         { id: nextCondId++, kind: 'stopLoss', enabled: true, pts: 80 },
+        { id: nextCondId++, kind: 'monthlySettle', enabled: true },
       ];
 
       const chartView = {
@@ -418,6 +421,7 @@
           case 'stopLoss': return { ...base, pts: 80 };
           case 'takeProfit': return { ...base, pts: 150 };
           case 'trailingStop': return { ...base, triggerPts: 100, distPts: 40 };
+          case 'monthlySettle': return { ...base };
           default: return base;
         }
       }
@@ -563,13 +567,14 @@
         const activeCnt = activeExits.length;
         el('exitCountBadge').textContent = `${activeCnt} / ${exitConditions.length} 項啟用`;
 
+        const warnText = '⚠️ 目前僅啟用「固定停損」，沒有任何獲利了結／破線／月結算出場條件！只要一筆進在低點未觸及停損，就會死抱到期末平倉、期間無法再進新單（容易呈現「1 勝抱到期末、其餘全停損」）。請至少勾選「長紅低/長黑高」、「跌破/站上均線」、「第三週三結算」或「停利」之一。';
         const hasProfitOrTechExit = activeExits.some(c => c.kind !== 'stopLoss');
         if (warnEl) {
           if (activeCnt === 0) {
             warnEl.textContent = '⚠️ 目前未啟用任何出場條件：進場後會一路抱到最後一天才「期末平倉」。';
             warnEl.classList.remove('hidden');
           } else if (!hasProfitOrTechExit) {
-            warnEl.textContent = '⚠️ 目前僅啟用「固定停損」，沒有任何獲利了結／破線出場條件！只要一筆進在低點未觸及停損，就會死抱到期末平倉、期間無法再進新單（容易呈現「1 勝抱到期末、其餘全停損」）。請至少勾選「長紅低/長黑高」、「跌破/站上均線」、「均線反穿」或「停利」之一。';
+            warnEl.textContent = warnText;
             warnEl.classList.remove('hidden');
           } else {
             warnEl.textContent = '';
@@ -644,6 +649,12 @@
                 <span class="text-slate-400">回吐</span>
                 <input data-field="distPts" type="number" min="5" max="1000" step="5" value="${c.distPts || 40}" class="ctl-input !w-14 !py-0.5 text-center tabular" />
                 <span class="text-slate-400">點</span>
+              </div>`;
+          } else if (c.kind === 'monthlySettle') {
+            bodyHtml = `
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-bold text-amber-300">📅 每月第 3 週三結算平倉</span>
+                <span class="text-[10.5px] text-slate-400">13:30 強制平倉（遇休市順延）</span>
               </div>`;
           }
 
@@ -724,7 +735,7 @@
         let msg = '';
         if (sym === 'TMF') {
           msg = (tf === '1d' && sess === 'day')
-            ? 'ℹ️ 微台(TMF)日K資料自 2024-07-29 上市起計（共 571 根）；損益以每點 NT$10 計算。'
+            ? 'ℹ️ 微台(TMF)日K資料自 2024-07-29 上市起計（最新日K以實際成交日為準）；損益以每點 NT$10 計算。'
             : 'ℹ️ 微台(TMF)於 2024-07-29 上市，分鐘線與全盤資料係沿用台指期歷史報價計算，每點損益為 NT$10（如成本 3 點＝NT$30）。';
         } else if (sym === 'MXF' && tf === '1d' && sess === 'day') {
           msg = 'ℹ️ 小台(MXF)日K資料自 2020-12-01 起計；損益以每點 NT$50 計算。';
@@ -785,6 +796,7 @@
         if (c.kind === 'stopLoss') return `停損${c.pts}`;
         if (c.kind === 'takeProfit') return `停利${c.pts}`;
         if (c.kind === 'trailingStop') return `移停${c.triggerPts}/${c.distPts}`;
+        if (c.kind === 'monthlySettle') return '第三週三結算';
         return c.kind;
       }
 
@@ -1296,6 +1308,28 @@
 
       el('cfgTfMode').addEventListener('change', renderEntryConditions);
       el('btnRunBacktest').addEventListener('click', triggerBacktest);
+      el('btnSyncData').addEventListener('click', async () => {
+        const btn = el('btnSyncData');
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = '⏳ 同步中…';
+        el('statusBarText').textContent = '正在透過永豐 Shioaji 抓取最新 K 線資料…';
+        el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
+        try {
+          const resp = await fetch('/api/sync-futures', { cache: 'no-store' });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+          worker.postMessage({ type: 'clearRecentCache' });
+          el('statusBarText').textContent = `資料已同步至 ${data.latest5m || '最新'}（日K至 ${data.dailyEnd?.TXF || '--'}），重新回測中…`;
+          setTimeout(triggerBacktest, 80);
+        } catch (err) {
+          el('statusBarText').textContent = `同步失敗：${err.message || err}`;
+          el('statusBarText').className = 'text-[11px] text-rose-400 tabular';
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
       el('btnAddRecord').addEventListener('click', addCurrentToRecordList);
       el('btnClearAllRecords').addEventListener('click', () => { savedRecords = []; persistRecords(); });
       document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));

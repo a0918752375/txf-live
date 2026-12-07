@@ -109,9 +109,29 @@ function aggregate5mBars(bars5m, tf, sessionFilter) {
   return Array.from(map.values()).sort((a, b) => a.ts - b.ts);
 }
 
+function getThirdWedSettlement(y, m) {
+  const dow1 = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const settleDay = 15 + ((3 - dow1 + 7) % 7);
+  const ts = Date.UTC(y, m - 1, settleDay, 13, 30, 0) - TW_OFFSET_MS;
+  const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(settleDay).padStart(2, '0')}`;
+  return { ts, dateStr };
+}
+
+function resolveContractSettlement(entryBar, isDaily) {
+  const p = getTaiwanParts(entryBar.ts);
+  let info = getThirdWedSettlement(p.y, p.m);
+  const pastThisMonth = isDaily ? (entryBar.dateStr > info.dateStr) : (entryBar.ts >= info.ts);
+  if (pastThisMonth) {
+    const ny = p.m === 12 ? p.y + 1 : p.y;
+    const nm = p.m === 12 ? 1 : p.m + 1;
+    info = getThirdWedSettlement(ny, nm);
+  }
+  return info;
+}
+
 async function ensureManifest() {
   if (manifestCache) return manifestCache;
-  const res = await fetch('/data/txf_5m/manifest.json', { cache: 'default' });
+  const res = await fetch('/data/txf_5m/manifest.json', { cache: 'no-store' });
   if (!res.ok) throw new Error('無法載入 /data/txf_5m/manifest.json');
   manifestCache = await res.json();
   return manifestCache;
@@ -129,7 +149,8 @@ async function loadRaw5mYears(startYear, endYear) {
     for (let i = 0; i < missing.length; i += 4) {
       const chunk = missing.slice(i, i + 4);
       const loaded = await Promise.all(chunk.map(async item => {
-        const res = await fetch(item.url, { cache: 'default' });
+        const cacheOpt = item.year >= 2026 ? 'no-store' : 'default';
+        const res = await fetch(item.url, { cache: cacheOpt });
         if (!res.ok) return { year: item.year, bars: [] };
         const json = await res.json();
         return { year: item.year, bars: Array.isArray(json.bars) ? json.bars : [] };
@@ -148,7 +169,7 @@ async function loadRaw5mYears(startYear, endYear) {
 async function loadDailyBars(symbol, startYear, endYear) {
   const meta = CONTRACT_META[symbol] || CONTRACT_META.TXF;
   if (!dailyCache.has(symbol)) {
-    const res = await fetch(meta.dailyUrl, { cache: 'default' });
+    const res = await fetch(meta.dailyUrl, { cache: 'no-store' });
     if (!res.ok) throw new Error(`無法載入 ${meta.dailyUrl}`);
     const payload = await res.json();
     const rows = (payload.daily || []).map(r => {
@@ -473,6 +494,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const isEntryTouch = (cfg.entryTriggerMode || cfg.triggerMode) === 'touchPrice';
   const isExitTouch = (cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
   const isDualMtf = cfg.tfMode === '60m_5m';
+  const isDailyExec = cfg.tfMode === '1d';
+  const tfMinutesExec = cfg.tfMode === '5m' || cfg.tfMode === '60m_5m' ? 5 : (cfg.tfMode === '15m' ? 15 : (cfg.tfMode === '30m' ? 30 : (cfg.tfMode === '60m' ? 60 : 1440)));
   const isLong = cfg.direction !== 'short';
 
   const activeEntry = (cfg.entryConditions || []).filter(c => c.enabled !== false);
@@ -502,6 +525,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let bestFavorable = 0;
   let defenseLvl = null;
   let defenseHistory = [];
+  let activeSettle = null;
   let pendingEnter = false;
   let pendingSignalBarIdx = -1;
 
@@ -550,7 +574,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entryPrice = 0; bestFavorable = 0; defenseLvl = null; defenseHistory = [];
+    pos = 0; entryIdx = -1; entryPrice = 0; bestFavorable = 0; defenseLvl = null; defenseHistory = []; activeSettle = null;
   }
 
   function maybeUpdateDefenseFromBar(barIdx) {
@@ -583,6 +607,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       bestFavorable = b.open;
       defenseLvl = null;
       defenseHistory = [];
+      activeSettle = resolveContractSettlement(b, isDailyExec);
       if (pendingSignalBarIdx >= 0) maybeUpdateDefenseFromBar(pendingSignalBarIdx);
       pendingEnter = false;
       pendingSignalBarIdx = -1;
@@ -744,6 +769,20 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
               }
             }
           }
+        } else if (ec.kind === 'monthlySettle' && activeSettle) {
+          if (isDailyExec) {
+            if (b.dateStr >= activeSettle.dateStr) {
+              closeTrade(i, b.close, `月結算(${activeSettle.dateStr})`);
+              exited = true;
+            }
+          } else {
+            const barEndTs = b.ts + tfMinutesExec * 60000;
+            if (barEndTs >= activeSettle.ts) {
+              const fillP = b.ts >= activeSettle.ts ? b.open : b.close;
+              closeTrade(i, fillP, `月結算(${activeSettle.dateStr})`);
+              exited = true;
+            }
+          }
         }
       }
 
@@ -773,6 +812,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             bestFavorable = fillP;
             defenseLvl = null;
             defenseHistory = [];
+            activeSettle = resolveContractSettlement(b, isDailyExec);
             maybeUpdateDefenseFromBar(i);
           }
         } else {
@@ -849,6 +889,15 @@ self.onmessage = async (e) => {
   const msg = e.data || {};
   const reqId = msg.reqId;
   try {
+    if (msg.type === 'clearRecentCache') {
+      manifestCache = null;
+      dailyCache.clear();
+      for (const yr of Array.from(yearRawCache.keys())) {
+        if (yr >= 2026) yearRawCache.delete(yr);
+      }
+      self.postMessage({ type: 'cacheCleared' });
+      return;
+    }
     if (msg.type === 'getBarSlice') {
       if (!cachedExecBars.length) return;
       const start = Math.max(0, Number(msg.startIdx) || 0);
