@@ -1,10 +1,6 @@
-// Web Worker for Fixed 5-SMA (5, 10, 20, 60, 240) Futures Strategy Backtesting
-// Supports:
-// - Single timeframe (5m, 15m, 30m, 60m, 1d) OR Dual timeframe (60K trend + 5K trigger)
-// - Arbitrary per-SMA state: any / up / down (for each of 5, 10, 20, 60, 240)
-// - Arbitrary SMA crossovers (which SMA crosses above/below which SMA)
-// - Trigger timing: waitClose (after bar closes) vs touchPrice (exact intrabar trigger)
-// - Exits: Long-Red Low (for long) / Long-Black High (for short) defense + break SMA + fixed SL/TP
+// Web Worker: Composable Condition-Builder Futures Backtesting Engine
+// Fixed SMAs: 5, 10, 20, 60, 240
+// Evaluates dynamic user-assembled lists of entryConditions and exitConditions
 
 const TW_OFFSET_MS = 8 * 60 * 60 * 1000;
 const SMA_PERIODS = [5, 10, 20, 60, 240];
@@ -65,20 +61,14 @@ function rawRowToBar5m(r) {
 }
 
 function aggregate5mBars(bars5m, tf, sessionFilter) {
-  const filtered = sessionFilter === 'all'
-    ? bars5m
-    : bars5m.filter(b => b.session === sessionFilter);
-
+  const filtered = sessionFilter === 'all' ? bars5m : bars5m.filter(b => b.session === sessionFilter);
   if (tf === '5m') return filtered;
 
   const tfMinutes = tf === '15m' ? 15 : tf === '30m' ? 30 : tf === '60m' ? 60 : 1440;
   const map = new Map();
-
   for (let i = 0; i < filtered.length; i++) {
     const b = filtered[i];
-    let bucketTs;
-    let dateStr = b.dateStr;
-    let timeStr = b.timeStr;
+    let bucketTs, dateStr, timeStr;
     if (tf === '1d') {
       const p = getTaiwanParts(b.ts);
       bucketTs = Date.UTC(p.y, p.m - 1, p.day) - TW_OFFSET_MS;
@@ -90,7 +80,6 @@ function aggregate5mBars(bars5m, tf, sessionFilter) {
       dateStr = formatDateTW(bucketTs);
       timeStr = formatTimeTW(bucketTs);
     }
-
     let cur = map.get(bucketTs);
     if (!cur) {
       const p = getTaiwanParts(bucketTs);
@@ -143,12 +132,9 @@ async function loadRaw5mYears(startYear, endYear) {
         const json = await res.json();
         return { year: item.year, bars: Array.isArray(json.bars) ? json.bars : [] };
       }));
-      loaded.forEach(item => {
-        yearRawCache.set(item.year, item.bars.map(rawRowToBar5m));
-      });
+      loaded.forEach(item => yearRawCache.set(item.year, item.bars.map(rawRowToBar5m)));
     }
   }
-
   const combined5m = [];
   for (const item of available) {
     const arr = yearRawCache.get(item.year);
@@ -204,7 +190,6 @@ function computeAll5SMAs(bars) {
   });
 }
 
-// Compute sum of previous (period - 1) closes for bar i, used for exact intrabar SMA touch calculation
 function prevSumCloses(bars, i, period) {
   if (i < period - 1) return NaN;
   let s = 0;
@@ -212,190 +197,220 @@ function prevSumCloses(bars, i, period) {
   return s;
 }
 
-// Evaluate closed-bar MA rules on (bars, smas, idx) against a rule block
-// side: 1 (Long) or -1 (Short)
-function evalBlockAtClose(bars, smas, idx, rule, side) {
-  const isLong = side === 1;
-  const lb = Math.max(1, Number(rule.slopeLookback) || 1);
-  if (idx < lb + 1) return false;
-
-  const v = [smas[0][idx], smas[1][idx], smas[2][idx], smas[3][idx], smas[4][idx]];
-
-  // 1. Alignment: 'none', 'tri123' (5/10/20), 'quad1234' (5/10/20/60), 'all5' (5/10/20/60/240), 'mid234' (10/20/60)
-  if (rule.alignMode && rule.alignMode !== 'none') {
-    let indices = [0, 1, 2];
-    if (rule.alignMode === 'quad1234') indices = [0, 1, 2, 3];
-    else if (rule.alignMode === 'all5') indices = [0, 1, 2, 3, 4];
-    else if (rule.alignMode === 'mid234') indices = [1, 2, 3];
-    for (let k = 0; k < indices.length; k++) {
-      if (!Number.isFinite(v[indices[k]])) return false;
-      if (k > 0) {
-        const a = v[indices[k - 1]], b = v[indices[k]];
-        if (isLong ? !(a > b) : !(a < b)) return false;
-      }
-    }
-  }
-
-  // 2. Per-SMA independent slope states: ['any'|'up'|'down', ...] for [5, 10, 20, 60, 240]
-  // Note: If side === -1 and mirrorShort is enabled, 'up'/'down' automatically mirrors when direction==='both';
-  // otherwise evaluates exact explicit user choice ('up' = rising, 'down' = falling)!
-  const slopes = rule.slopes || ['any', 'any', 'any', 'any', 'any'];
-  for (let m = 0; m < 5; m++) {
-    const req = slopes[m];
-    if (!req || req === 'any') continue;
-    const cur = smas[m][idx];
-    const past = smas[m][idx - lb];
-    if (!Number.isFinite(cur) || !Number.isFinite(past)) return false;
-    let targetDir = req; // 'up' or 'down'
-    if (rule.mirrorForShort && !isLong) {
-      targetDir = req === 'up' ? 'down' : 'up';
-    }
-    if (targetDir === 'up' && !(cur > past)) return false;
-    if (targetDir === 'down' && !(cur < past)) return false;
-  }
-
-  // 3. Crossovers (array of { enabled, fastIdx, dir: 'up'|'down', slowIdx })
-  const crosses = rule.crosses || [];
-  for (let c = 0; c < crosses.length; c++) {
-    const cr = crosses[c];
-    if (!cr.enabled) continue;
-    const f = Number(cr.fastIdx), s = Number(cr.slowIdx);
-    if (f === s) continue;
-    const cf = smas[f][idx], pf = smas[f][idx - 1];
-    const cs = smas[s][idx], ps = smas[s][idx - 1];
-    if (!Number.isFinite(cf) || !Number.isFinite(pf) || !Number.isFinite(cs) || !Number.isFinite(ps)) return false;
-    let crossDir = cr.dir || 'up';
-    if (rule.mirrorForShort && !isLong) {
-      crossDir = crossDir === 'up' ? 'down' : 'up';
-    }
-    if (crossDir === 'up' && !(pf <= ps && cf > cs)) return false;
-    if (crossDir === 'down' && !(pf >= ps && cf < cs)) return false;
-  }
-
-  // 4. Price vs chosen SMA & candle color
-  if (rule.priceVsMaIdx >= 0 && rule.priceVsMaIdx <= 4) {
-    const tv = v[rule.priceVsMaIdx];
-    if (!Number.isFinite(tv)) return false;
-    if (isLong ? !(bars[idx].close > tv) : !(bars[idx].close < tv)) return false;
-  }
-
-  if (rule.candleColor === 'same') {
-    if (isLong ? !(bars[idx].close > bars[idx].open) : !(bars[idx].close < bars[idx].open)) return false;
-  }
-
-  return true;
+function getAlignIndices(preset) {
+  if (preset === 'tri123') return [0, 1, 2];       // 5, 10, 20
+  if (preset === 'mid234') return [1, 2, 3];       // 10, 20, 60
+  if (preset === 'quad1234') return [0, 1, 2, 3];  // 5, 10, 20, 60
+  if (preset === 'all5') return [0, 1, 2, 3, 4];   // 5, 10, 20, 60, 240
+  return [0, 1, 2];
 }
 
-// Compute exact intrabar fill price if triggerMode === 'touchPrice' on exec bar i!
-// Returns null if not triggered intrabar, or exact fill price [low..high] if triggered.
-function evalEntryTouchIntrabar(bars, smas, i, rule, side) {
-  const isLong = side === 1;
-  const b = bars[i];
-  const lb = Math.max(1, Number(rule.slopeLookback) || 1);
-  if (i < lb + 1) return null;
+// Evaluate ONE entry condition at closed bar idx
+function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
+  if (idx < 2) return false;
+  const b = bars[idx];
 
-  // Determine valid price interval [loBound, hiBound] inside [b.low, b.high] where conditions hold
-  // Start with full bar range [b.low, b.high]
+  switch (cond.kind) {
+    case 'maAlign': {
+      if (cond.preset === 'pair') {
+        const a = Number(cond.maA) || 0, bIdx = Number(cond.maB) || 2;
+        const va = smas[a][idx], vb = smas[bIdx][idx];
+        if (!Number.isFinite(va) || !Number.isFinite(vb)) return false;
+        const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+        return wantAbove ? va > vb : va < vb;
+      }
+      const indices = getAlignIndices(cond.preset);
+      const wantBull = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+      for (let k = 0; k < indices.length; k++) {
+        const v = smas[indices[k]][idx];
+        if (!Number.isFinite(v)) return false;
+        if (k > 0) {
+          const prevV = smas[indices[k - 1]][idx];
+          if (wantBull ? !(prevV > v) : !(prevV < v)) return false;
+        }
+      }
+      return true;
+    }
+
+    case 'maSlope': {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const lb = Math.max(1, Number(cond.lookback) || 1);
+      if (idx < lb) return false;
+      const cur = smas[mIdx][idx], past = smas[mIdx][idx - lb];
+      if (!Number.isFinite(cur) || !Number.isFinite(past)) return false;
+      const dir = cond.dir === 'down' ? 'down' : 'up';
+      return dir === 'up' ? cur > past : cur < past;
+    }
+
+    case 'maCross': {
+      const f = Number(cond.fastIdx) || 0, s = Number(cond.slowIdx) || 2;
+      if (f === s) return false;
+      const cf = smas[f][idx], pf = smas[f][idx - 1];
+      const cs = smas[s][idx], ps = smas[s][idx - 1];
+      if (!Number.isFinite(cf) || !Number.isFinite(pf) || !Number.isFinite(cs) || !Number.isFinite(ps)) return false;
+      const dir = cond.dir === 'down' ? 'down' : 'up';
+      return dir === 'up' ? (pf <= ps && cf > cs) : (pf >= ps && cf < cs);
+    }
+
+    case 'priceVsMa': {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const mv = smas[mIdx][idx];
+      if (!Number.isFinite(mv)) return false;
+      const side = cond.side === 'below' ? 'below' : 'above';
+      return side === 'above' ? b.close > mv : b.close < mv;
+    }
+
+    case 'candlePattern': {
+      const body = b.close - b.open;
+      const absBody = Math.abs(body);
+      const range = Math.max(1, b.high - b.low);
+      if (cond.color === 'red' && !(body > 0)) return false;
+      if (cond.color === 'black' && !(body < 0)) return false;
+      if (cond.minBodyPts > 0 && absBody < Number(cond.minBodyPts)) return false;
+      if (cond.minBodyPct > 0 && (absBody / range) * 100 < Number(cond.minBodyPct)) return false;
+      return true;
+    }
+
+    case 'breakoutN': {
+      const nBars = Math.max(1, Number(cond.barsN) || 5);
+      if (idx < nBars) return false;
+      const dir = cond.dir === 'breakLow' ? 'breakLow' : 'breakHigh';
+      if (dir === 'breakHigh') {
+        let maxH = -Infinity;
+        for (let j = idx - nBars; j < idx; j++) if (bars[j].high > maxH) maxH = bars[j].high;
+        return b.close > maxH;
+      } else {
+        let minL = Infinity;
+        for (let j = idx - nBars; j < idx; j++) if (bars[j].low < minL) minL = bars[j].low;
+        return b.close < minL;
+      }
+    }
+
+    case 'maBiasLimit': {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const mv = smas[mIdx][idx];
+      if (!Number.isFinite(mv) || mv === 0) return false;
+      const maxPts = Number(cond.maxPts) || 0;
+      if (maxPts > 0 && Math.abs(b.close - mv) > maxPts) return false;
+      return true;
+    }
+
+    default:
+      return true;
+  }
+}
+
+// Solve intrabar fill price for all exec-timeframe entry conditions on bar i when triggerMode === 'touchPrice'
+function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
+  const b = bars[i];
   let reqMinP = b.low;
   let reqMaxP = b.high;
 
-  // If crossover rule exists, solve exact crossing price P_cross for first enabled cross
-  const crosses = (rule.crosses || []).filter(c => c.enabled && Number(c.fastIdx) !== Number(c.slowIdx));
-  for (let c = 0; c < crosses.length; c++) {
-    const cr = crosses[c];
-    const f = Number(cr.fastIdx), s = Number(cr.slowIdx);
-    const nf = SMA_PERIODS[f], ns = SMA_PERIODS[s];
-    const pf = smas[f][i - 1], ps = smas[s][i - 1];
-    if (!Number.isFinite(pf) || !Number.isFinite(ps)) return null;
-    const sf = prevSumCloses(bars, i, nf);
-    const ss = prevSumCloses(bars, i, ns);
-    if (!Number.isFinite(sf) || !Number.isFinite(ss) || ns === nf) return null;
-
-    // P_cross where MA_f(P) == MA_s(P)
-    const pCross = (nf * ss - ns * sf) / (ns - nf);
-    let crossDir = cr.dir || 'up';
-    if (rule.mirrorForShort && !isLong) crossDir = crossDir === 'up' ? 'down' : 'up';
-
-    if (crossDir === 'up') {
-      if (pf > ps) return null; // already crossed earlier
-      if (nf < ns) {
-        // MA_f rises faster as P increases -> triggers as price reaches >= pCross
-        if (b.high < pCross) return null;
-        reqMinP = Math.max(reqMinP, pCross);
+  for (let c = 0; c < execConds.length; c++) {
+    const cond = execConds[c];
+    if (cond.kind === 'maCross') {
+      const f = Number(cond.fastIdx) || 0, s = Number(cond.slowIdx) || 2;
+      if (f === s) return null;
+      const nf = SMA_PERIODS[f], ns = SMA_PERIODS[s];
+      const pf = smas[f][i - 1], ps = smas[s][i - 1];
+      if (!Number.isFinite(pf) || !Number.isFinite(ps)) return null;
+      const sf = prevSumCloses(bars, i, nf), ss = prevSumCloses(bars, i, ns);
+      if (!Number.isFinite(sf) || !Number.isFinite(ss) || ns === nf) return null;
+      const pCross = (nf * ss - ns * sf) / (ns - nf);
+      const dir = cond.dir === 'down' ? 'down' : 'up';
+      if (dir === 'up') {
+        if (pf > ps) return null;
+        if (nf < ns) {
+          if (b.high < pCross) return null;
+          reqMinP = Math.max(reqMinP, pCross);
+        } else {
+          if (b.low > pCross) return null;
+          reqMaxP = Math.min(reqMaxP, pCross);
+        }
       } else {
-        if (b.low > pCross) return null;
-        reqMaxP = Math.min(reqMaxP, pCross);
+        if (pf < ps) return null;
+        if (nf < ns) {
+          if (b.low > pCross) return null;
+          reqMaxP = Math.min(reqMaxP, pCross);
+        } else {
+          if (b.high < pCross) return null;
+          reqMinP = Math.max(reqMinP, pCross);
+        }
       }
-    } else {
-      if (pf < ps) return null;
-      if (nf < ns) {
-        if (b.low > pCross) return null;
-        reqMaxP = Math.min(reqMaxP, pCross);
+    } else if (cond.kind === 'priceVsMa') {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const nP = SMA_PERIODS[mIdx];
+      const sp = prevSumCloses(bars, i, nP);
+      if (!Number.isFinite(sp)) return null;
+      const lvl = sp / (nP - 1);
+      if (cond.side === 'below') reqMaxP = Math.min(reqMaxP, lvl);
+      else reqMinP = Math.max(reqMinP, lvl);
+    } else if (cond.kind === 'candlePattern') {
+      if (cond.color === 'red') reqMinP = Math.max(reqMinP, b.open + Math.max(0.01, Number(cond.minBodyPts) || 0));
+      else if (cond.color === 'black') reqMaxP = Math.min(reqMaxP, b.open - Math.max(0.01, Number(cond.minBodyPts) || 0));
+    } else if (cond.kind === 'breakoutN') {
+      const nBars = Math.max(1, Number(cond.barsN) || 5);
+      if (i < nBars) return null;
+      if (cond.dir === 'breakLow') {
+        let minL = Infinity;
+        for (let j = i - nBars; j < i; j++) if (bars[j].low < minL) minL = bars[j].low;
+        reqMaxP = Math.min(reqMaxP, minL);
       } else {
-        if (b.high < pCross) return null;
-        reqMinP = Math.max(reqMinP, pCross);
+        let maxH = -Infinity;
+        for (let j = i - nBars; j < i; j++) if (bars[j].high > maxH) maxH = bars[j].high;
+        reqMinP = Math.max(reqMinP, maxH);
       }
     }
-  }
-
-  // Price vs SMA condition intrabar bound
-  if (rule.priceVsMaIdx >= 0 && rule.priceVsMaIdx <= 4) {
-    const pIdx = Number(rule.priceVsMaIdx);
-    const nP = SMA_PERIODS[pIdx];
-    const sumPrev = prevSumCloses(bars, i, nP);
-    if (!Number.isFinite(sumPrev)) return null;
-    // Price P > (sumPrev + P)/nP  <=>  P > sumPrev / (nP - 1)
-    const maTouch = sumPrev / (nP - 1);
-    if (isLong) reqMinP = Math.max(reqMinP, maTouch);
-    else reqMaxP = Math.min(reqMaxP, maTouch);
-  }
-
-  // Candle color intrabar requirement
-  if (rule.candleColor === 'same') {
-    if (isLong) reqMinP = Math.max(reqMinP, b.open + 0.01);
-    else reqMaxP = Math.min(reqMaxP, b.open - 0.01);
   }
 
   if (reqMinP > reqMaxP) return null;
 
-  // Test fill price: if price moves from b.open into [reqMinP, reqMaxP], earliest touch is:
-  // If b.open is already inside [reqMinP, reqMaxP], fill at b.open; else nearest boundary!
   let fillP;
   if (b.open < reqMinP) fillP = reqMinP;
   else if (b.open > reqMaxP) fillP = reqMaxP;
   else fillP = b.open;
 
-  // Verify alignment & slope conditions hold at fillP
-  const vAtP = SMA_PERIODS.map((per, idx) => {
+  // Verify MA values at fillP for maAlign, maSlope, maBiasLimit
+  const vAtP = SMA_PERIODS.map((per) => {
     const sp = prevSumCloses(bars, i, per);
     return Number.isFinite(sp) ? (sp + fillP) / per : NaN;
   });
 
-  if (rule.alignMode && rule.alignMode !== 'none') {
-    let indices = [0, 1, 2];
-    if (rule.alignMode === 'quad1234') indices = [0, 1, 2, 3];
-    else if (rule.alignMode === 'all5') indices = [0, 1, 2, 3, 4];
-    else if (rule.alignMode === 'mid234') indices = [1, 2, 3];
-    for (let k = 0; k < indices.length; k++) {
-      if (!Number.isFinite(vAtP[indices[k]])) return null;
-      if (k > 0) {
-        const a = vAtP[indices[k - 1]], bp = vAtP[indices[k]];
-        if (isLong ? !(a > bp) : !(a < bp)) return null;
+  for (let c = 0; c < execConds.length; c++) {
+    const cond = execConds[c];
+    if (cond.kind === 'maAlign') {
+      if (cond.preset === 'pair') {
+        const va = vAtP[Number(cond.maA) || 0], vb = vAtP[Number(cond.maB) || 2];
+        if (!Number.isFinite(va) || !Number.isFinite(vb)) return null;
+        const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+        if (wantAbove ? !(va > vb) : !(va < vb)) return null;
+      } else {
+        const indices = getAlignIndices(cond.preset);
+        const wantBull = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+        for (let k = 0; k < indices.length; k++) {
+          const v = vAtP[indices[k]];
+          if (!Number.isFinite(v)) return null;
+          if (k > 0) {
+            const pv = vAtP[indices[k - 1]];
+            if (wantBull ? !(pv > v) : !(pv < v)) return null;
+          }
+        }
       }
+    } else if (cond.kind === 'maSlope') {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const lb = Math.max(1, Number(cond.lookback) || 1);
+      if (i < lb) return null;
+      const cur = vAtP[mIdx], past = smas[mIdx][i - lb];
+      if (!Number.isFinite(cur) || !Number.isFinite(past)) return null;
+      const dir = cond.dir === 'down' ? 'down' : 'up';
+      if (dir === 'up' ? !(cur > past) : !(cur < past)) return null;
+    } else if (cond.kind === 'maBiasLimit') {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const mv = vAtP[mIdx];
+      if (!Number.isFinite(mv)) return null;
+      const maxPts = Number(cond.maxPts) || 0;
+      if (maxPts > 0 && Math.abs(fillP - mv) > maxPts) return null;
     }
-  }
-
-  const slopes = rule.slopes || ['any', 'any', 'any', 'any', 'any'];
-  for (let m = 0; m < 5; m++) {
-    const req = slopes[m];
-    if (!req || req === 'any') continue;
-    const cur = vAtP[m];
-    const past = smas[m][i - lb];
-    if (!Number.isFinite(cur) || !Number.isFinite(past)) return null;
-    let targetDir = req;
-    if (rule.mirrorForShort && !isLong) targetDir = req === 'up' ? 'down' : 'up';
-    if (targetDir === 'up' && !(cur > past)) return null;
-    if (targetDir === 'down' && !(cur < past)) return null;
   }
 
   return Math.round(fillP * 100) / 100;
@@ -406,33 +421,38 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const meta = CONTRACT_META[cfg.symbol] || CONTRACT_META.TXF;
   const pointValue = meta.mult * (cfg.lots || 1);
   const costPts = Number(cfg.costPts) || 0;
-  const slPts = Number(cfg.stopLossPts) || 0;
-  const tpPts = Number(cfg.takeProfitPts) || 0;
   const isTouchMode = cfg.triggerMode === 'touchPrice';
   const isDualMtf = cfg.tfMode === '60m_5m';
-  const useLongCandleExit = !!cfg.useLongCandleExit;
-  const longCandleBodyPts = Math.max(5, Number(cfg.longCandleBodyPts) || 35);
-  const trailDefenseOnly = cfg.trailDefenseOnly !== false;
+  const isLong = cfg.direction !== 'short';
 
-  // Map each 5m execBar[i] -> index of LAST CLOSED 60m bar strictly before current 60m bucket
+  const activeEntry = (cfg.entryConditions || []).filter(c => c.enabled !== false);
+  const conds60 = isDualMtf ? activeEntry.filter(c => c.tf === '60m') : [];
+  const condsExec = isDualMtf ? activeEntry.filter(c => c.tf !== '60m') : activeEntry;
+
+  const activeExit = (cfg.exitConditions || []).filter(c => c.enabled !== false);
+  const longCandleExitCond = activeExit.find(c => c.kind === 'longCandleDefense');
+  const useLongCandleExit = !!longCandleExitCond;
+  const longCandleBodyPts = Math.max(5, Number(longCandleExitCond?.minBodyPts) || 35);
+  const trailDefenseOnly = longCandleExitCond?.trailOnly !== false;
+
+  // Map each 5m exec bar -> index of LAST CLOSED 60m bar strictly before current 60m bucket
   const closed60IdxFor5m = isDualMtf ? new Int32Array(n) : null;
   if (isDualMtf && bars60 && bars60.length) {
     let ptr = -1;
     for (let i = 0; i < n; i++) {
       const curBucket60 = Math.floor(execBars[i].ts / 3600000) * 3600000;
-      while (ptr + 1 < bars60.length && bars60[ptr + 1].ts < curBucket60) {
-        ptr++;
-      }
+      while (ptr + 1 < bars60.length && bars60[ptr + 1].ts < curBucket60) ptr++;
       closed60IdxFor5m[i] = ptr;
     }
   }
 
-  let pos = 0; // 1 = long, -1 = short, 0 = flat
+  let pos = 0;
   let entryIdx = -1;
   let entryPrice = 0;
-  let defenseLvl = null; // 長紅低 (for long) or 長黑高 (for short)
-  let defenseHistory = []; // track step segments for visualization
-  let pendingSig = 0;
+  let bestFavorable = 0;
+  let defenseLvl = null;
+  let defenseHistory = [];
+  let pendingEnter = false;
   let pendingSignalBarIdx = -1;
 
   let cumPts = 0, peakPts = 0, maxDdPts = 0;
@@ -453,11 +473,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
 
     const holdBars = Math.max(1, exitIdx - entryIdx);
     totalHold += holdBars;
-    if (netPts > 0) {
-      winCount++; grossWin += netPts;
-    } else {
-      lossCount++; grossLoss += Math.abs(netPts);
-    }
+    if (netPts > 0) { winCount++; grossWin += netPts; }
+    else { lossCount++; grossLoss += Math.abs(netPts); }
 
     trades.push({
       id: trades.length + 1,
@@ -483,11 +500,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0;
-    entryIdx = -1;
-    entryPrice = 0;
-    defenseLvl = null;
-    defenseHistory = [];
+    pos = 0; entryIdx = -1; entryPrice = 0; bestFavorable = 0; defenseLvl = null; defenseHistory = [];
   }
 
   function maybeUpdateDefenseFromBar(barIdx) {
@@ -509,156 +522,195 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     }
   }
 
-  const allowLong = cfg.direction === 'long' || cfg.direction === 'both';
-  const allowShort = cfg.direction === 'short' || cfg.direction === 'both';
-
-  // Mirror rules for short when direction === 'both' so a single setup works symmetrically
-  const execRule = { ...cfg.execRule, mirrorForShort: cfg.direction === 'both' };
-  const rule60 = cfg.rule60 ? { ...cfg.rule60, mirrorForShort: cfg.direction === 'both' } : null;
-
   for (let i = 0; i < n; i++) {
     const b = execBars[i];
 
-    // 1. Execute pending signal from closed bar i-1 (Wait-Close mode) at bar i open
-    if (!isTouchMode && pendingSig !== 0 && pos === 0) {
-      pos = pendingSig;
+    // 1. Execute pending signal from bar i-1 (waitClose) at bar i open
+    if (!isTouchMode && pendingEnter && pos === 0) {
+      pos = isLong ? 1 : -1;
       entryIdx = i;
       entryPrice = b.open;
+      bestFavorable = b.open;
       defenseLvl = null;
       defenseHistory = [];
       if (pendingSignalBarIdx >= 0) maybeUpdateDefenseFromBar(pendingSignalBarIdx);
-      pendingSig = 0;
+      pendingEnter = false;
       pendingSignalBarIdx = -1;
     } else {
-      pendingSig = 0;
+      pendingEnter = false;
       pendingSignalBarIdx = -1;
     }
 
-    // 2. Manage open position
+    // 2. Manage open position against exitConditions list
     if (pos !== 0) {
+      if (pos === 1 && b.high > bestFavorable) bestFavorable = b.high;
+      if (pos === -1 && b.low < bestFavorable) bestFavorable = b.low;
+
       let exited = false;
-
-      // 2a. Fixed SL / TP (always checked intrabar against H/L)
-      if (pos === 1) {
-        if (slPts > 0 && b.low <= entryPrice - slPts) {
-          closeTrade(i, Math.min(b.open, entryPrice - slPts), '固定停損');
-          exited = true;
-        } else if (tpPts > 0 && b.high >= entryPrice + tpPts) {
-          closeTrade(i, Math.max(b.open, entryPrice + tpPts), '固定停利');
-          exited = true;
-        }
-      } else {
-        if (slPts > 0 && b.high >= entryPrice + slPts) {
-          closeTrade(i, Math.max(b.open, entryPrice + slPts), '固定停損');
-          exited = true;
-        } else if (tpPts > 0 && b.low <= entryPrice - tpPts) {
-          closeTrade(i, Math.min(b.open, entryPrice - tpPts), '固定停利');
-          exited = true;
-        }
-      }
-
-      // 2b. 長紅低 / 長黑高 Defense Exit
-      if (!exited && useLongCandleExit && defenseLvl !== null) {
-        if (isTouchMode) {
-          if (pos === 1 && b.low <= defenseLvl) {
-            closeTrade(i, Math.min(b.open, defenseLvl), `破長紅低(${defenseLvl})`);
-            exited = true;
-          } else if (pos === -1 && b.high >= defenseLvl) {
-            closeTrade(i, Math.max(b.open, defenseLvl), `過長黑高(${defenseLvl})`);
-            exited = true;
-          }
-        } else if (i < n - 1) {
-          if (pos === 1 && b.close < defenseLvl) {
-            closeTrade(i + 1, execBars[i + 1].open, `收破長紅低(${defenseLvl})`);
-            exited = true;
-          } else if (pos === -1 && b.close > defenseLvl) {
-            closeTrade(i + 1, execBars[i + 1].open, `收過長黑高(${defenseLvl})`);
-            exited = true;
-          }
-        }
-      }
-
-      // 2c. Break Chosen SMA Exit
-      if (!exited && cfg.useMaExit) {
-        const exitMaIdx = Math.max(0, Math.min(4, Number(cfg.exitMaIdx) || 2));
-        const exitPer = SMA_PERIODS[exitMaIdx];
-        if (isTouchMode) {
-          const sp = prevSumCloses(execBars, i, exitPer);
-          if (Number.isFinite(sp)) {
-            const touchMaLvl = sp / (exitPer - 1);
-            if (pos === 1 && b.low <= touchMaLvl && b.open > touchMaLvl - 1e-6) {
-              closeTrade(i, Math.round(Math.min(b.open, touchMaLvl) * 100) / 100, `觸破 SMA${exitPer}`);
+      for (let e = 0; e < activeExit.length && !exited; e++) {
+        const ec = activeExit[e];
+        if (ec.kind === 'stopLoss') {
+          const pts = Number(ec.pts) || 0;
+          if (pts > 0) {
+            if (pos === 1 && b.low <= entryPrice - pts) {
+              closeTrade(i, Math.min(b.open, entryPrice - pts), `固定停損(${pts})`);
               exited = true;
-            } else if (pos === 1 && b.open < touchMaLvl) {
-              closeTrade(i, b.open, `開破 SMA${exitPer}`);
-              exited = true;
-            } else if (pos === -1 && b.high >= touchMaLvl && b.open < touchMaLvl + 1e-6) {
-              closeTrade(i, Math.round(Math.max(b.open, touchMaLvl) * 100) / 100, `觸上 SMA${exitPer}`);
-              exited = true;
-            } else if (pos === -1 && b.open > touchMaLvl) {
-              closeTrade(i, b.open, `開過 SMA${exitPer}`);
+            } else if (pos === -1 && b.high >= entryPrice + pts) {
+              closeTrade(i, Math.max(b.open, entryPrice + pts), `固定停損(${pts})`);
               exited = true;
             }
           }
-        } else if (i < n - 1) {
-          const mv = execSmas[exitMaIdx][i];
-          if (Number.isFinite(mv)) {
-            if (pos === 1 && b.close < mv) {
-              closeTrade(i + 1, execBars[i + 1].open, `收破 SMA${exitPer}`);
+        } else if (ec.kind === 'takeProfit') {
+          const pts = Number(ec.pts) || 0;
+          if (pts > 0) {
+            if (pos === 1 && b.high >= entryPrice + pts) {
+              closeTrade(i, Math.max(b.open, entryPrice + pts), `固定停利(${pts})`);
               exited = true;
-            } else if (pos === -1 && b.close > mv) {
-              closeTrade(i + 1, execBars[i + 1].open, `收上 SMA${exitPer}`);
+            } else if (pos === -1 && b.low <= entryPrice - pts) {
+              closeTrade(i, Math.min(b.open, entryPrice - pts), `固定停利(${pts})`);
               exited = true;
+            }
+          }
+        } else if (ec.kind === 'trailingStop') {
+          const trig = Number(ec.triggerPts) || 0, dist = Number(ec.distPts) || 0;
+          if (trig > 0 && dist > 0) {
+            if (pos === 1 && (bestFavorable - entryPrice) >= trig && b.low <= bestFavorable - dist) {
+              closeTrade(i, Math.min(b.open, bestFavorable - dist), '移動停利');
+              exited = true;
+            } else if (pos === -1 && (entryPrice - bestFavorable) >= trig && b.high >= bestFavorable + dist) {
+              closeTrade(i, Math.max(b.open, bestFavorable + dist), '移動停利');
+              exited = true;
+            }
+          }
+        } else if (ec.kind === 'longCandleDefense' && defenseLvl !== null) {
+          if (isTouchMode) {
+            if (pos === 1 && b.low <= defenseLvl) {
+              closeTrade(i, Math.min(b.open, defenseLvl), `觸破長紅低(${defenseLvl})`);
+              exited = true;
+            } else if (pos === -1 && b.high >= defenseLvl) {
+              closeTrade(i, Math.max(b.open, defenseLvl), `觸過長黑高(${defenseLvl})`);
+              exited = true;
+            }
+          } else if (i < n - 1) {
+            if (pos === 1 && b.close < defenseLvl) {
+              closeTrade(i + 1, execBars[i + 1].open, `收破長紅低(${defenseLvl})`);
+              exited = true;
+            } else if (pos === -1 && b.close > defenseLvl) {
+              closeTrade(i + 1, execBars[i + 1].open, `收過長黑高(${defenseLvl})`);
+              exited = true;
+            }
+          }
+        } else if (ec.kind === 'breakMa') {
+          const mIdx = Math.max(0, Math.min(4, Number(ec.maIdx) || 2));
+          const per = SMA_PERIODS[mIdx];
+          if (isTouchMode) {
+            const sp = prevSumCloses(execBars, i, per);
+            if (Number.isFinite(sp)) {
+              const lvl = Math.round((sp / (per - 1)) * 100) / 100;
+              if (pos === 1 && b.low <= lvl) {
+                closeTrade(i, Math.min(b.open, lvl), `觸破 SMA${per}`);
+                exited = true;
+              } else if (pos === -1 && b.high >= lvl) {
+                closeTrade(i, Math.max(b.open, lvl), `觸過 SMA${per}`);
+                exited = true;
+              }
+            }
+          } else if (i < n - 1) {
+            const mv = execSmas[mIdx][i];
+            if (Number.isFinite(mv)) {
+              if (pos === 1 && b.close < mv) {
+                closeTrade(i + 1, execBars[i + 1].open, `收破 SMA${per}`);
+                exited = true;
+              } else if (pos === -1 && b.close > mv) {
+                closeTrade(i + 1, execBars[i + 1].open, `收上 SMA${per}`);
+                exited = true;
+              }
+            }
+          }
+        } else if (ec.kind === 'maCrossExit' && i > 0) {
+          const f = Number(ec.fastIdx) || 0, s = Number(ec.slowIdx) || 2;
+          if (f !== s) {
+            const cf = execSmas[f][i], cs = execSmas[s][i];
+            if (Number.isFinite(cf) && Number.isFinite(cs) && i < n - 1) {
+              if (pos === 1 && cf < cs) {
+                closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}死叉SMA${SMA_PERIODS[s]}`);
+                exited = true;
+              } else if (pos === -1 && cf > cs) {
+                closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}金叉SMA${SMA_PERIODS[s]}`);
+                exited = true;
+              }
+            }
+          }
+        } else if (ec.kind === 'breakExtremeN') {
+          const nBars = Math.max(1, Number(ec.barsN) || 3);
+          if (i >= nBars) {
+            if (pos === 1) {
+              let minL = Infinity;
+              for (let j = i - nBars; j < i; j++) if (execBars[j].low < minL) minL = execBars[j].low;
+              if (isTouchMode && b.low <= minL) {
+                closeTrade(i, Math.min(b.open, minL), `觸破前${nBars}低`);
+                exited = true;
+              } else if (!isTouchMode && i < n - 1 && b.close < minL) {
+                closeTrade(i + 1, execBars[i + 1].open, `收破前${nBars}低`);
+                exited = true;
+              }
+            } else {
+              let maxH = -Infinity;
+              for (let j = i - nBars; j < i; j++) if (execBars[j].high > maxH) maxH = execBars[j].high;
+              if (isTouchMode && b.high >= maxH) {
+                closeTrade(i, Math.max(b.open, maxH), `觸過前${nBars}高`);
+                exited = true;
+              } else if (!isTouchMode && i < n - 1 && b.close > maxH) {
+                closeTrade(i + 1, execBars[i + 1].open, `收過前${nBars}高`);
+                exited = true;
+              }
             }
           }
         }
       }
 
-      // If still holding after bar i close checks, update 長紅低/長黑高 from bar i!
-      if (!exited) {
-        maybeUpdateDefenseFromBar(i);
+      if (!exited) maybeUpdateDefenseFromBar(i);
+    }
+
+    // 3. Evaluate Entry when flat (must have at least 1 active condition)
+    if (pos === 0 && i < n - 1 && activeEntry.length > 0) {
+      let ok60 = true;
+      if (isDualMtf && conds60.length) {
+        const idx60 = closed60IdxFor5m[i];
+        if (idx60 < 0) ok60 = false;
+        else {
+          for (let c = 0; c < conds60.length; c++) {
+            if (!evalSingleEntryClose(bars60, smas60, idx60, conds60[c], isLong)) { ok60 = false; break; }
+          }
+        }
+      }
+
+      if (ok60) {
+        if (isTouchMode) {
+          const fillP = evalExecEntryIntrabar(execBars, execSmas, i, condsExec, isLong);
+          if (fillP !== null) {
+            pos = isLong ? 1 : -1;
+            entryIdx = i;
+            entryPrice = fillP;
+            bestFavorable = fillP;
+            defenseLvl = null;
+            defenseHistory = [];
+            maybeUpdateDefenseFromBar(i);
+          }
+        } else {
+          let okExec = true;
+          for (let c = 0; c < condsExec.length; c++) {
+            if (!evalSingleEntryClose(execBars, execSmas, i, condsExec[c], isLong)) { okExec = false; break; }
+          }
+          if (okExec) {
+            pendingEnter = true;
+            pendingSignalBarIdx = i;
+          }
+        }
       }
     }
 
-    // 3. Evaluate Entry if flat
-    if (pos === 0 && i < n - 1) {
-      // Check 60K trend gate first if dual-timeframe mode
-      const idx60 = isDualMtf ? closed60IdxFor5m[i] : -1;
-      const long60Ok = !isDualMtf || (idx60 >= 0 && evalBlockAtClose(bars60, smas60, idx60, rule60, 1));
-      const short60Ok = !isDualMtf || (idx60 >= 0 && evalBlockAtClose(bars60, smas60, idx60, rule60, -1));
-
-      if (isTouchMode) {
-        let enteredTouch = false;
-        if (allowLong && long60Ok) {
-          const fillP = evalEntryTouchIntrabar(execBars, execSmas, i, execRule, 1);
-          if (fillP !== null) {
-            pos = 1; entryIdx = i; entryPrice = fillP;
-            defenseLvl = null; defenseHistory = [];
-            maybeUpdateDefenseFromBar(i);
-            enteredTouch = true;
-          }
-        }
-        if (!enteredTouch && allowShort && short60Ok) {
-          const fillP = evalEntryTouchIntrabar(execBars, execSmas, i, execRule, -1);
-          if (fillP !== null) {
-            pos = -1; entryIdx = i; entryPrice = fillP;
-            defenseLvl = null; defenseHistory = [];
-            maybeUpdateDefenseFromBar(i);
-          }
-        }
-      } else {
-        // Wait for bar i close -> enters at next bar i+1 open
-        if (allowLong && long60Ok && evalBlockAtClose(execBars, execSmas, i, execRule, 1)) {
-          pendingSig = 1;
-          pendingSignalBarIdx = i;
-        } else if (allowShort && short60Ok && evalBlockAtClose(execBars, execSmas, i, execRule, -1)) {
-          pendingSig = -1;
-          pendingSignalBarIdx = i;
-        }
-      }
-    }
-
-    // Track mark-to-market daily PnL at day boundary (excluding final bar until post-close settle below)
+    // Daily Mark-to-Market PnL for Sharpe Ratio
     if (i < n - 1 && execBars[i].dateStr !== execBars[i + 1].dateStr) {
       const openUnrealized = pos !== 0 ? (pos === 1 ? (b.close - entryPrice) : (entryPrice - b.close)) : 0;
       const mtmEq = cumPts + openUnrealized;
@@ -668,9 +720,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   }
 
   if (pos !== 0 && n > 0) closeTrade(n - 1, execBars[n - 1].close, '期末平倉');
-  if (n > 0) {
-    dailyPnls.push(cumPts - prevDayMtmEq);
-  }
+  if (n > 0) dailyPnls.push(cumPts - prevDayMtmEq);
 
   const totalTrades = winCount + lossCount;
   const winRate = totalTrades ? (winCount / totalTrades) * 100 : 0;
@@ -730,10 +780,7 @@ self.onmessage = async (e) => {
     const session = cfg.session || 'all';
     const tfMode = cfg.tfMode || '60m';
 
-    let execBars = [];
-    let bars60 = null;
-    let smas60 = null;
-
+    let execBars = [], bars60 = null, smas60 = null;
     if (tfMode === '1d' && session === 'day') {
       execBars = await loadDailyBars(cfg.symbol || 'TXF', sY, eY);
     } else {
