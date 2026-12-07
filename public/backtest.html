@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TX 期貨策略回測</title>
+  <title>TX 均線與K棒 回測</title>
   <link rel="icon" type="image/png" href="/app_icon.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -40,31 +40,38 @@
     .tab-btn { padding: 5px 12px; font-size: 12px; font-weight: 600; border-radius: 6px; border: 1px solid transparent; color: var(--text-muted); }
     .tab-btn.active { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.5); color: #fbbf24; }
     .tab-btn:not(.active):hover { background: rgba(51, 65, 85, 0.4); color: #f1f5f9; }
+    .slope-pill-group { display: inline-flex; border-radius: 5px; overflow: hidden; border: 1px solid #2b3a55; background: #090e18; }
+    .slope-pill { padding: 2px 7px; font-size: 11px; color: #8ea0b8; cursor: pointer; transition: all 0.12s; border: none; background: transparent; }
+    .slope-pill[data-val="any"].active { background: #26344b; color: #e2e8f0; font-weight: 600; }
+    .slope-pill[data-val="up"].active { background: rgba(239, 83, 80, 0.25); color: #fda4af; font-weight: 700; }
+    .slope-pill[data-val="down"].active { background: rgba(38, 166, 154, 0.25); color: #5eead4; font-weight: 700; }
   </style>
 </head>
 <body class="flex flex-col h-screen overflow-hidden">
 
   <!-- HEADER -->
   <header class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#101726] border-b border-[#223047] shrink-0">
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-center gap-2.5 flex-wrap">
       <span class="inline-flex items-center justify-center px-2 h-6 rounded bg-amber-400/15 border border-amber-400/50 text-amber-300 font-bold text-xs">TX 回測</span>
-      <h1 class="text-sm font-bold tracking-tight text-slate-100">期貨均線＋K棒 回測（獨立分頁）</h1>
+      <h1 class="text-sm font-bold tracking-tight text-slate-100">固定均線 SMA (5 / 10 / 20 / 60 / 240)＋K棒 回測</h1>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 flex-wrap">
+      <input id="recordNoteInput" type="text" placeholder="選填策略名稱/備註…" class="ctl-input !w-44 text-xs !py-1.5" />
+      <button id="btnAddRecord" type="button" class="px-3 py-1.5 rounded-md text-xs font-bold bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/55 transition disabled:opacity-40" title="將目前回測的績效與全部條件存進紀錄清單">＋ 加入紀錄清單</button>
       <button id="btnRunBacktest" type="button" class="px-4 py-1.5 rounded-md text-xs font-bold bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow-sm">▶ 執行回測</button>
       <a href="/" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">← 返回即時看盤</a>
     </div>
   </header>
 
-  <!-- BODY -->
+  <!-- MAIN SPLIT -->
   <div class="flex flex-1 min-h-0 flex-col lg:flex-row">
 
     <!-- LEFT PARAMETER SIDEBAR -->
-    <aside class="w-full lg:w-[345px] shrink-0 bg-[#0e1420] border-b lg:border-b-0 lg:border-r border-[#223047] overflow-y-auto p-3 space-y-2.5">
+    <aside class="w-full lg:w-[375px] shrink-0 bg-[#0e1420] border-b lg:border-b-0 lg:border-r border-[#223047] overflow-y-auto p-3 space-y-2.5">
 
-      <!-- 1. Market & Range -->
+      <!-- 1. Market, Timeframe Mode & Trigger Timing -->
       <div class="section-card space-y-2">
-        <div class="text-xs font-bold text-amber-300">① 商品與回測區間</div>
+        <div class="text-xs font-bold text-amber-300">① 商品、週期與進出場時機</div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-[10px] text-slate-400 mb-0.5">期貨商品</label>
@@ -75,13 +82,14 @@
             </select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">K 棒週期</label>
-            <select id="cfgTf" class="ctl-select">
-              <option value="5m">5 分 K</option>
-              <option value="15m" selected>15 分 K</option>
-              <option value="30m">30 分 K</option>
-              <option value="60m">60 分 K</option>
-              <option value="1d">日 K (1D)</option>
+            <label class="block text-[10px] text-slate-400 mb-0.5">回測週期架構</label>
+            <select id="cfgTfMode" class="ctl-select font-semibold text-amber-200">
+              <option value="60m" selected>只測 60K 單週期</option>
+              <option value="60m_5m">60K + 5K 雙週期共振</option>
+              <option value="5m">只測 5K 單週期</option>
+              <option value="15m">只測 15K 單週期</option>
+              <option value="30m">只測 30K 單週期</option>
+              <option value="1d">只測 日K (1D)</option>
             </select>
           </div>
           <div>
@@ -93,7 +101,7 @@
             <select id="cfgEndYear" class="ctl-select tabular"></select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">盤別</label>
+            <label class="block text-[10px] text-slate-400 mb-0.5">交易盤別</label>
             <select id="cfgSession" class="ctl-select">
               <option value="all" selected>全盤（日＋夜盤）</option>
               <option value="day">僅日盤 (08:45~13:45)</option>
@@ -105,127 +113,80 @@
             <select id="cfgDirection" class="ctl-select">
               <option value="long" selected>僅做多</option>
               <option value="short">僅做空</option>
-              <option value="both">多空雙向</option>
+              <option value="both">雙向對稱多空</option>
+            </select>
+          </div>
+          <div class="col-span-2">
+            <label class="block text-[10px] text-slate-400 mb-0.5">策略動作時機（進場交叉 / 跌破均線 / 破長紅低長黑高）</label>
+            <select id="cfgTriggerMode" class="ctl-select font-semibold text-sky-200">
+              <option value="waitClose" selected>等收棒才動作（K棒收盤確認後，於次根開盤成交）</option>
+              <option value="touchPrice">價格經過就動作（盤中觸及均線交叉價 / 防線立即成交）</option>
             </select>
           </div>
         </div>
+        <div id="mtfHintBanner" class="hidden text-[10.5px] px-2.5 py-1.5 rounded bg-sky-500/10 border border-sky-400/35 text-sky-200 leading-snug">
+          已啟用 <strong>60K + 5K 雙週期</strong>：大週期 60K 看方向（最近一根已收棒），小週期 5K 找進出場點。
+        </div>
       </div>
 
-      <!-- 2. Moving Average Rules -->
+      <!-- 2A. 60K Trend Filter Block (Only visible in 60m_5m mode) -->
+      <div id="blockRule60" class="hidden section-card space-y-2 border-sky-500/40">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-sky-300">②-A 大週期 60K 均線條件（趨勢過濾）</span>
+        </div>
+        <div id="ruleContainer60"></div>
+      </div>
+
+      <!-- 2B. Execution Timeframe Rule Block -->
+      <div class="section-card space-y-2">
+        <div class="flex items-center justify-between">
+          <span id="lblExecRuleTitle" class="text-xs font-bold text-amber-300">② 均線與K棒條件設定（60K）</span>
+        </div>
+        <div id="ruleContainerExec"></div>
+      </div>
+
+      <!-- 3. Exits & Costs -->
       <div class="section-card space-y-2.5">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-sky-300">② 均線條件設定</span>
-          <select id="cfgMaType" class="ctl-select !w-auto !py-0.5 text-[11px]">
-            <option value="SMA" selected>SMA 均線</option>
-            <option value="EMA">EMA 均線</option>
-          </select>
-        </div>
+        <div class="text-xs font-bold text-emerald-300">③ 出場條件與交易成本</div>
 
-        <!-- 4 Customizable MA Periods -->
-        <div class="grid grid-cols-4 gap-1.5">
-          <div>
-            <label class="block text-[10px] text-amber-300 mb-0.5">MA1</label>
-            <input id="cfgMaP0" type="number" min="2" max="500" value="5" class="ctl-input tabular text-center" />
-          </div>
-          <div>
-            <label class="block text-[10px] text-sky-300 mb-0.5">MA2</label>
-            <input id="cfgMaP1" type="number" min="2" max="500" value="10" class="ctl-input tabular text-center" />
-          </div>
-          <div>
-            <label class="block text-[10px] text-emerald-300 mb-0.5">MA3</label>
-            <input id="cfgMaP2" type="number" min="2" max="500" value="20" class="ctl-input tabular text-center" />
-          </div>
-          <div>
-            <label class="block text-[10px] text-purple-300 mb-0.5">MA4</label>
-            <input id="cfgMaP3" type="number" min="2" max="500" value="60" class="ctl-input tabular text-center" />
+        <!-- Long-Red Low / Long-Black High Exit -->
+        <div class="p-2 rounded bg-[#0a101b] border border-slate-800 space-y-1.5">
+          <label class="chk-row font-semibold text-amber-200">
+            <input id="chkUseLongCandleExit" type="checkbox" checked />
+            <span>抓「長紅低（多）／長黑高（空）」防守出場</span>
+          </label>
+          <div class="grid grid-cols-2 gap-2 pl-5">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-0.5">長紅／長黑實體 ≥ (點)</label>
+              <input id="cfgLongCandleBodyPts" type="number" min="5" max="500" step="5" value="35" class="ctl-input tabular" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-0.5">防守線更新方式</label>
+              <select id="cfgTrailDefenseOnly" class="ctl-select text-[11px]">
+                <option value="true" selected>只進不退（墊高/壓低）</option>
+                <option value="false">跟隨最新一根長K</option>
+              </select>
+            </div>
           </div>
         </div>
 
-        <!-- Alignment Order -->
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">均線排列順序</label>
-          <select id="cfgAlignMode" class="ctl-select">
-            <option value="none">不要求均線排列</option>
-            <option value="tri123" selected id="optAlign123">三線排列 (MA5 &gt; MA10 &gt; MA20)</option>
-            <option value="tri234" id="optAlign234">中長三線排列 (MA10 &gt; MA20 &gt; MA60)</option>
-            <option value="quad" id="optAlignQuad">四線全面排列 (MA5 &gt; MA10 &gt; MA20 &gt; MA60)</option>
-          </select>
-        </div>
-
-        <!-- Which MAs Must Slope Up/Down -->
-        <div class="space-y-1.5 pt-0.5 border-t border-slate-800/80">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="text-slate-300 font-medium">指定哪條均線<span id="lblSlopeDir">上揚</span>：</span>
-            <span class="text-[10px] text-slate-400 flex items-center gap-1">
-              比前 <input id="cfgSlopeLookback" type="number" min="1" max="20" value="1" class="w-10 px-1 py-0 bg-[#090d16] border border-slate-700 rounded text-center text-[11px] tabular text-slate-200" /> 根
-            </span>
-          </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <label class="chk-row"><input id="chkSlope0" type="checkbox" checked /><span id="lblSlope0" class="text-amber-200">MA5 上揚</span></label>
-            <label class="chk-row"><input id="chkSlope1" type="checkbox" /><span id="lblSlope1" class="text-sky-200">MA10 上揚</span></label>
-            <label class="chk-row"><input id="chkSlope2" type="checkbox" checked /><span id="lblSlope2" class="text-emerald-200">MA20 上揚</span></label>
-            <label class="chk-row"><input id="chkSlope3" type="checkbox" /><span id="lblSlope3" class="text-purple-200">MA60 上揚</span></label>
+        <!-- Break SMA Exit -->
+        <div class="p-2 rounded bg-[#0a101b] border border-slate-800 space-y-1.5">
+          <label class="chk-row font-semibold text-sky-200">
+            <input id="chkUseMaExit" type="checkbox" checked />
+            <span>跌破（做多）／站上（做空）指定均線出場</span>
+          </label>
+          <div class="pl-5">
+            <select id="cfgExitMaIdx" class="ctl-select">
+              <option value="0">SMA 5</option>
+              <option value="1">SMA 10</option>
+              <option value="2" selected>SMA 20</option>
+              <option value="3">SMA 60</option>
+              <option value="4">SMA 240</option>
+            </select>
           </div>
         </div>
 
-        <!-- Which MA Crosses Which MA -->
-        <div class="space-y-1.5 pt-1.5 border-t border-slate-800/80">
-          <div class="text-[11px] text-slate-300 font-medium">指定哪條均線正在穿過哪條：</div>
-          <div class="flex items-center gap-1.5">
-            <input id="chkCross1" type="checkbox" class="accent-amber-400 shrink-0" />
-            <select id="cfgCross1Fast" class="ctl-select !py-1 text-[11px] ma-select"></select>
-            <span id="lblCross1Verb" class="text-[11px] text-amber-300 shrink-0">上穿</span>
-            <select id="cfgCross1Slow" class="ctl-select !py-1 text-[11px] ma-select"></select>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <input id="chkCross2" type="checkbox" class="accent-amber-400 shrink-0" />
-            <select id="cfgCross2Fast" class="ctl-select !py-1 text-[11px] ma-select"></select>
-            <span id="lblCross2Verb" class="text-[11px] text-amber-300 shrink-0">上穿</span>
-            <select id="cfgCross2Slow" class="ctl-select !py-1 text-[11px] ma-select"></select>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. Basic K-bar Rules (Ready to expand together with user) -->
-      <div class="section-card space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-rose-300">③ K 棒基本條件</span>
-          <span class="text-[10px] text-slate-400">後續可再討論擴充</span>
-        </div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">收盤價相對於均線</label>
-          <select id="cfgCloseVsMa" class="ctl-select">
-            <option value="-1">不限位置</option>
-            <option value="0" selected class="ma-opt-0">收盤站穩 MA5 同側</option>
-            <option value="1" class="ma-opt-1">收盤站穩 MA10 同側</option>
-            <option value="2" class="ma-opt-2">收盤站穩 MA20 同側</option>
-            <option value="3" class="ma-opt-3">收盤站穩 MA60 同側</option>
-          </select>
-        </div>
-        <label class="chk-row"><input id="chkCandleSameColor" type="checkbox" checked /><span>紅/黑 K 確認（做多收紅K、做空收黑K）</span></label>
-      </div>
-
-      <!-- 4. Exit & Cost -->
-      <div class="section-card space-y-2">
-        <div class="text-xs font-bold text-emerald-300">④ 出場與成本設定</div>
-        <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">均線出場方式</label>
-          <select id="cfgExitType" class="ctl-select">
-            <option value="priceBreakMa" selected>收盤跌破 / 站上指定均線</option>
-            <option value="maCrossExit">兩條均線反方向交叉出場</option>
-            <option value="breakAlign">三線多/空排被破壞時出場</option>
-            <option value="none">只靠固定停損／停利出場</option>
-          </select>
-        </div>
-        <div id="wrapExitPriceMa">
-          <label class="block text-[10px] text-slate-400 mb-0.5">出場參考均線</label>
-          <select id="cfgExitMaIdx" class="ctl-select ma-select"></select>
-        </div>
-        <div id="wrapExitCrossMa" class="hidden flex items-center gap-1.5">
-          <select id="cfgExitCrossFast" class="ctl-select !py-1 text-[11px] ma-select"></select>
-          <span class="text-[11px] text-slate-400 shrink-0">穿破</span>
-          <select id="cfgExitCrossSlow" class="ctl-select !py-1 text-[11px] ma-select"></select>
-        </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-[10px] text-slate-400 mb-0.5">固定停損 (點 0=不設)</label>
@@ -236,18 +197,12 @@
             <input id="cfgTakeProfitPts" type="number" min="0" max="5000" step="10" value="0" class="ctl-input tabular" />
           </div>
           <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">來回手續費+滑價(點)</label>
+            <label class="block text-[10px] text-slate-400 mb-0.5">來回手續費+稅+滑價(點)</label>
             <input id="cfgCostPts" type="number" min="0" max="30" step="0.5" value="3" class="ctl-input tabular" />
           </div>
           <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">口數 / 進場價格</label>
-            <div class="flex gap-1">
-              <input id="cfgLots" type="number" min="1" max="50" value="1" class="ctl-input tabular !w-12" />
-              <select id="cfgFillMode" class="ctl-select text-[11px]">
-                <option value="nextOpen" selected>次根開盤</option>
-                <option value="close">當根收盤</option>
-              </select>
-            </div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">成交口數</label>
+            <input id="cfgLots" type="number" min="1" max="50" value="1" class="ctl-input tabular" />
           </div>
         </div>
       </div>
@@ -261,6 +216,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-[#0f1623] border-b border-[#223047] shrink-0">
         <div class="flex items-center gap-1.5">
           <button class="tab-btn active" data-tab="charts">📈 資金曲線與 K 線圖</button>
+          <button class="tab-btn" data-tab="records">📌 回測紀錄清單 <span id="recordsBadgeCount" class="ml-1 px-1.5 py-0.2 rounded bg-sky-500/25 text-sky-200 text-[10px] tabular">0</span></button>
           <button class="tab-btn" data-tab="trades">📋 逐筆交易明細 <span id="tradesBadgeCount" class="ml-1 px-1.5 py-0.2 rounded bg-slate-700 text-slate-200 text-[10px] tabular">0</span></button>
         </div>
         <div id="statusBarText" class="text-[11px] text-slate-400 tabular">載入中…</div>
@@ -294,15 +250,14 @@
           <div id="kpiAvgWL" class="text-[10px] tabular text-slate-400">--</div>
         </div>
         <div class="kpi-card">
-          <div class="text-[10px] text-slate-400">目前策略摘要</div>
+          <div class="text-[10px] text-slate-400">進出場模式摘要</div>
           <div id="kpiRuleSummary" class="text-[10.5px] leading-snug text-amber-200 mt-0.5">--</div>
         </div>
       </div>
 
       <!-- TAB 1: CHARTS -->
       <div id="panelCharts" class="flex-1 min-h-0 flex flex-col gap-2 p-3 overflow-hidden">
-        <!-- Equity Curve -->
-        <div class="h-[32%] min-h-[145px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
+        <div class="h-[30%] min-h-[140px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
           <div class="flex items-center justify-between px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
             <div class="flex items-center gap-3">
               <span class="font-bold text-amber-300">累計淨損益曲線 &amp; 回撤</span>
@@ -315,18 +270,19 @@
           </div>
         </div>
 
-        <!-- K-line & Trade Markers -->
         <div class="flex-1 min-h-[220px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
           <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
-            <div class="flex items-center gap-3 flex-wrap">
-              <span class="font-bold text-sky-300">K 線＋均線進出場複盤圖</span>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <span class="font-bold text-sky-300">K 線複盤圖</span>
               <span class="inline-flex items-center gap-2 text-[10px] tabular">
-                <span class="text-amber-300">━ <span id="legMa0">MA5</span></span>
-                <span class="text-sky-300">━ <span id="legMa1">MA10</span></span>
-                <span class="text-emerald-300">━ <span id="legMa2">MA20</span></span>
-                <span class="text-purple-300">━ <span id="legMa3">MA60</span></span>
+                <span class="text-amber-300">━ 5</span>
+                <span class="text-sky-300">━ 10</span>
+                <span class="text-emerald-300">━ 20</span>
+                <span class="text-purple-300">━ 60</span>
+                <span class="text-pink-300">━ 240</span>
+                <span class="text-orange-300">┈ 長紅低/長黑高防線</span>
               </span>
-              <span id="klineHoverInfo" class="text-slate-400 tabular">滾輪縮放、拖曳平移，或在明細表點擊任一筆跳轉定位</span>
+              <span id="klineHoverInfo" class="text-slate-400 tabular">滾輪縮放、拖曳平移</span>
             </div>
             <div class="flex items-center gap-1.5">
               <button id="btnPrevTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">◀ 上一筆</button>
@@ -340,11 +296,42 @@
         </div>
       </div>
 
-      <!-- TAB 2: TRADES TABLE -->
+      <!-- TAB 2: SAVED BACKTEST RECORDS LIST -->
+      <div id="panelRecords" class="hidden flex-1 min-h-0 flex-col p-3 overflow-hidden">
+        <div class="bg-[#111827] border border-[#223047] rounded-lg flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-[#1f2c42] shrink-0">
+            <div>
+              <div class="text-xs font-bold text-sky-300">📌 回測紀錄清單（保存在本機瀏覽器，方便比較不同參數組合）</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">每次按右上角「＋ 加入紀錄清單」就會把當下參數與結果存進來，可隨時一鍵還原參數重跑。</div>
+            </div>
+            <button id="btnClearAllRecords" class="px-2.5 py-1 rounded text-[11px] bg-slate-800 hover:bg-rose-500/25 text-slate-300 hover:text-rose-200 border border-slate-700 transition">清空清單</button>
+          </div>
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-[#151e30] text-[11px] text-slate-300 border-b border-[#253550]">
+                <tr>
+                  <th class="py-2 px-3">紀錄名稱 / 參數條件摘要</th>
+                  <th class="py-2 px-2">週期與時機</th>
+                  <th class="py-2 px-2 text-right">筆數</th>
+                  <th class="py-2 px-2 text-right">勝率</th>
+                  <th class="py-2 px-2 text-right">總淨損益(點)</th>
+                  <th class="py-2 px-2 text-right">淨損益(NT$)</th>
+                  <th class="py-2 px-2 text-right">PF</th>
+                  <th class="py-2 px-2 text-right">MDD</th>
+                  <th class="py-2 px-3 text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="recordsTableBody" class="divide-y divide-[#1b273c]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: TRADES DETAIL -->
       <div id="panelTrades" class="hidden flex-1 min-h-0 flex-col p-3 overflow-hidden">
         <div class="bg-[#111827] border border-[#223047] rounded-lg flex-1 min-h-0 flex flex-col overflow-hidden">
           <div class="flex items-center justify-between px-4 py-2 border-b border-[#1f2c42] shrink-0">
-            <div class="text-xs font-bold text-slate-200">逐筆交易明細（點擊任一列可在 K 線圖定位檢視）</div>
+            <div class="text-xs font-bold text-slate-200">逐筆交易明細（點擊任一列可跳轉 K 線圖複盤位置）</div>
             <select id="tradeSideFilter" class="ctl-select !w-auto !py-0.5 text-[11px]">
               <option value="all">全部交易</option>
               <option value="win">只看獲利單</option>
@@ -379,15 +366,20 @@
 
   <script>
     (() => {
+      const SMA_PERIODS = [5, 10, 20, 60, 240];
+      const SMA_COLORS = ['#fbbf24', '#38bdf8', '#34d399', '#c084fc', '#f472b6'];
+      const STORAGE_RECORDS_KEY = 'txf_backtest_saved_records_v1';
+
       const worker = new Worker('/backtest_worker.js');
       let reqCounter = 0;
       let latestResult = null;
       let activeTab = 'charts';
       let focusedTradeIdx = -1;
+      let savedRecords = [];
 
       const chartView = {
         rightOffset: 0,
-        visibleCount: 150,
+        visibleCount: 140,
         hoverIdx: null,
         dragging: false,
         dragStartX: 0,
@@ -396,7 +388,7 @@
 
       const el = (id) => document.getElementById(id);
 
-      // Populate Years (2001 .. 2026)
+      // Populate years
       (function initYears() {
         const s = el('cfgStartYear'), e = el('cfgEndYear');
         for (let y = 2001; y <= 2026; y++) {
@@ -405,109 +397,270 @@
         }
       })();
 
-      function getMaPeriods() {
-        return [0, 1, 2, 3].map(i => Math.max(2, Number(el(`cfgMaP${i}`).value) || [5, 10, 20, 60][i]));
-      }
+      // Shared builder for a Timeframe MA Rule Block ('exec' or '60')
+      function buildRuleBlockUI(containerId, prefix, defaults) {
+        const container = el(containerId);
+        const maOptions = SMA_PERIODS.map((p, idx) => `<option value="${idx}">SMA ${p}</option>`).join('');
+        const slopeRows = SMA_PERIODS.map((p, idx) => {
+          const defVal = (defaults.slopes && defaults.slopes[idx]) || 'any';
+          return `
+            <div class="flex items-center justify-between py-0.5">
+              <span class="text-[11.5px] font-semibold tabular" style="color:${SMA_COLORS[idx]}">SMA ${p}</span>
+              <div class="slope-pill-group" data-slope-group="${prefix}_${idx}">
+                <button type="button" class="slope-pill ${defVal === 'any' ? 'active' : ''}" data-val="any">不限</button>
+                <button type="button" class="slope-pill ${defVal === 'up' ? 'active' : ''}" data-val="up">↗ 上揚</button>
+                <button type="button" class="slope-pill ${defVal === 'down' ? 'active' : ''}" data-val="down">↘ 下彎</button>
+              </div>
+            </div>
+          `;
+        }).join('');
 
-      function syncMaLabelsAndSelects() {
-        const p = getMaPeriods();
-        const dir = el('cfgDirection').value;
-        const slopeVerb = dir === 'short' ? '下彎' : (dir === 'both' ? '同向' : '上揚');
-        const crossVerb = dir === 'short' ? '下穿' : (dir === 'both' ? '穿過' : '上穿');
-        const cmpSign = dir === 'short' ? '<' : '>';
+        container.innerHTML = `
+          <div class="space-y-2">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[11px] font-medium text-slate-300">各條均線方向（自由指定上揚或下彎）：</span>
+                <span class="text-[10px] text-slate-400">比前 <input id="${prefix}_slopeLookback" type="number" min="1" max="20" value="${defaults.slopeLookback || 1}" class="w-9 px-1 py-0 bg-[#090d16] border border-slate-700 rounded text-center text-[11px] tabular text-slate-200" /> 根</span>
+              </div>
+              <div class="px-2 py-1 rounded bg-[#0a101b] border border-slate-800/90 divide-y divide-slate-800/70">
+                ${slopeRows}
+              </div>
+            </div>
 
-        el('lblSlopeDir').textContent = slopeVerb;
-        el('lblCross1Verb').textContent = crossVerb;
-        el('lblCross2Verb').textContent = crossVerb;
+            <div class="space-y-1.5 pt-0.5">
+              <div class="text-[11px] font-medium text-slate-300">均線穿越條件（哪條穿過哪條）：</div>
+              <div class="flex items-center gap-1">
+                <input id="${prefix}_cross0_on" type="checkbox" class="accent-amber-400 shrink-0" ${defaults.cross0?.enabled ? 'checked' : ''} />
+                <select id="${prefix}_cross0_fast" class="ctl-select !py-1 text-[11px]">${maOptions}</select>
+                <select id="${prefix}_cross0_dir" class="ctl-select !py-1 !w-20 shrink-0 text-[11px] text-amber-300">
+                  <option value="up" ${(!defaults.cross0 || defaults.cross0.dir === 'up') ? 'selected' : ''}>上穿</option>
+                  <option value="down" ${defaults.cross0?.dir === 'down' ? 'selected' : ''}>下穿</option>
+                </select>
+                <select id="${prefix}_cross0_slow" class="ctl-select !py-1 text-[11px]">${maOptions}</select>
+              </div>
+              <div class="flex items-center gap-1">
+                <input id="${prefix}_cross1_on" type="checkbox" class="accent-amber-400 shrink-0" ${defaults.cross1?.enabled ? 'checked' : ''} />
+                <select id="${prefix}_cross1_fast" class="ctl-select !py-1 text-[11px]">${maOptions}</select>
+                <select id="${prefix}_cross1_dir" class="ctl-select !py-1 !w-20 shrink-0 text-[11px] text-amber-300">
+                  <option value="up" ${(!defaults.cross1 || defaults.cross1.dir === 'up') ? 'selected' : ''}>上穿</option>
+                  <option value="down" ${defaults.cross1?.dir === 'down' ? 'selected' : ''}>下穿</option>
+                </select>
+                <select id="${prefix}_cross1_slow" class="ctl-select !py-1 text-[11px]">${maOptions}</select>
+              </div>
+            </div>
 
-        el('optAlign123').textContent = `前三線排列 (MA${p[0]} ${cmpSign} MA${p[1]} ${cmpSign} MA${p[2]})`;
-        el('optAlign234').textContent = `中長三線排列 (MA${p[1]} ${cmpSign} MA${p[2]} ${cmpSign} MA${p[3]})`;
-        el('optAlignQuad').textContent = `四線全部排列 (MA${p[0]} ${cmpSign} MA${p[1]} ${cmpSign} MA${p[2]} ${cmpSign} MA${p[3]})`;
+            <div class="grid grid-cols-2 gap-2 pt-0.5">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">均線排列順序（選填）</label>
+                <select id="${prefix}_alignMode" class="ctl-select text-[11px]">
+                  <option value="none">不限排列</option>
+                  <option value="tri123">三線排列 (5/10/20)</option>
+                  <option value="mid234">中三線 (10/20/60)</option>
+                  <option value="quad1234">四線排列 (5/10/20/60)</option>
+                  <option value="all5">五線全排 (5~240)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">價格相對於均線</label>
+                <select id="${prefix}_priceVsMa" class="ctl-select text-[11px]">
+                  <option value="-1">不限位置</option>
+                  ${SMA_PERIODS.map((p, idx) => `<option value="${idx}">站在 SMA ${p} 同側</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <label class="chk-row">
+              <input id="${prefix}_candleColor" type="checkbox" ${defaults.candleColor === 'same' ? 'checked' : ''} />
+              <span>K 棒紅黑確認（做多收紅K、做空收黑K）</span>
+            </label>
+          </div>
+        `;
 
-        for (let i = 0; i < 4; i++) {
-          el(`lblSlope${i}`).textContent = `MA${p[i]} ${slopeVerb}`;
-          el(`legMa${i}`).textContent = `MA${p[i]}`;
-          document.querySelectorAll(`.ma-opt-${i}`).forEach(o => {
-            o.textContent = `收盤站穩 MA${p[i]} 同側`;
-          });
-        }
+        // Set initial dropdown values
+        if (defaults.alignMode) el(`${prefix}_alignMode`).value = defaults.alignMode;
+        if (defaults.priceVsMaIdx !== undefined) el(`${prefix}_priceVsMa`).value = String(defaults.priceVsMaIdx);
+        el(`${prefix}_cross0_fast`).value = String(defaults.cross0?.fastIdx ?? 0);
+        el(`${prefix}_cross0_slow`).value = String(defaults.cross0?.slowIdx ?? 2);
+        el(`${prefix}_cross1_fast`).value = String(defaults.cross1?.fastIdx ?? 1);
+        el(`${prefix}_cross1_slow`).value = String(defaults.cross1?.slowIdx ?? 2);
 
-        // Rebuild MA index dropdowns preserving selection
-        const maSelectDefaults = {
-          cfgCross1Fast: 0,
-          cfgCross1Slow: 2,
-          cfgCross2Fast: 1,
-          cfgCross2Slow: 2,
-          cfgExitMaIdx: 2,
-          cfgExitCrossFast: 0,
-          cfgExitCrossSlow: 2,
-        };
-        document.querySelectorAll('select.ma-select').forEach(sel => {
-          const prevVal = sel.options.length ? sel.value : String(maSelectDefaults[sel.id] ?? 0);
-          sel.innerHTML = '';
-          p.forEach((period, idx) => {
-            sel.add(new Option(`MA${period}`, idx, false, String(idx) === prevVal));
+        // Bind slope pill click handlers
+        container.querySelectorAll('.slope-pill-group').forEach(grp => {
+          grp.addEventListener('click', (e) => {
+            const btn = e.target.closest('.slope-pill');
+            if (!btn) return;
+            grp.querySelectorAll('.slope-pill').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
           });
         });
+      }
 
-        // Exit UI visibility
-        const exitType = el('cfgExitType').value;
-        el('wrapExitPriceMa').classList.toggle('hidden', exitType !== 'priceBreakMa');
-        el('wrapExitCrossMa').classList.toggle('hidden', exitType !== 'maCrossExit');
-        el('wrapExitCrossMa').classList.toggle('flex', exitType === 'maCrossExit');
+      function readRuleBlock(prefix) {
+        const slopes = [0, 1, 2, 3, 4].map(idx => {
+          const active = document.querySelector(`[data-slope-group="${prefix}_${idx}"] .slope-pill.active`);
+          return active ? active.dataset.val : 'any';
+        });
+        return {
+          slopeLookback: Math.max(1, Number(el(`${prefix}_slopeLookback`).value) || 1),
+          slopes,
+          crosses: [
+            {
+              enabled: el(`${prefix}_cross0_on`).checked,
+              fastIdx: Number(el(`${prefix}_cross0_fast`).value) || 0,
+              dir: el(`${prefix}_cross0_dir`).value,
+              slowIdx: Number(el(`${prefix}_cross0_slow`).value) || 2,
+            },
+            {
+              enabled: el(`${prefix}_cross1_on`).checked,
+              fastIdx: Number(el(`${prefix}_cross1_fast`).value) || 1,
+              dir: el(`${prefix}_cross1_dir`).value,
+              slowIdx: Number(el(`${prefix}_cross1_slow`).value) || 2,
+            },
+          ],
+          alignMode: el(`${prefix}_alignMode`).value,
+          priceVsMaIdx: Number(el(`${prefix}_priceVsMa`).value),
+          candleColor: el(`${prefix}_candleColor`).checked ? 'same' : 'any',
+        };
+      }
+
+      function applyRuleBlock(prefix, rule) {
+        if (!rule) return;
+        el(`${prefix}_slopeLookback`).value = rule.slopeLookback || 1;
+        const slopes = rule.slopes || ['any', 'any', 'any', 'any', 'any'];
+        slopes.forEach((val, idx) => {
+          const grp = document.querySelector(`[data-slope-group="${prefix}_${idx}"]`);
+          if (!grp) return;
+          grp.querySelectorAll('.slope-pill').forEach(b => b.classList.toggle('active', b.dataset.val === val));
+        });
+        const c0 = rule.crosses?.[0] || {};
+        const c1 = rule.crosses?.[1] || {};
+        el(`${prefix}_cross0_on`).checked = !!c0.enabled;
+        el(`${prefix}_cross0_fast`).value = String(c0.fastIdx ?? 0);
+        el(`${prefix}_cross0_dir`).value = c0.dir || 'up';
+        el(`${prefix}_cross0_slow`).value = String(c0.slowIdx ?? 2);
+        el(`${prefix}_cross1_on`).checked = !!c1.enabled;
+        el(`${prefix}_cross1_fast`).value = String(c1.fastIdx ?? 1);
+        el(`${prefix}_cross1_dir`).value = c1.dir || 'up';
+        el(`${prefix}_cross1_slow`).value = String(c1.slowIdx ?? 2);
+        el(`${prefix}_alignMode`).value = rule.alignMode || 'none';
+        el(`${prefix}_priceVsMa`).value = String(rule.priceVsMaIdx ?? -1);
+        el(`${prefix}_candleColor`).checked = rule.candleColor === 'same';
+      }
+
+      // Initialize both blocks cleanly
+      buildRuleBlockUI('ruleContainer60', 'r60', {
+        slopeLookback: 1,
+        slopes: ['any', 'any', 'up', 'up', 'any'],
+        cross0: { enabled: false, fastIdx: 0, dir: 'up', slowIdx: 2 },
+        cross1: { enabled: false, fastIdx: 1, dir: 'up', slowIdx: 2 },
+        alignMode: 'tri123',
+        priceVsMaIdx: 2,
+        candleColor: 'any',
+      });
+      buildRuleBlockUI('ruleContainerExec', 'rexec', {
+        slopeLookback: 1,
+        slopes: ['up', 'any', 'up', 'any', 'any'],
+        cross0: { enabled: true, fastIdx: 0, dir: 'up', slowIdx: 2 },
+        cross1: { enabled: false, fastIdx: 1, dir: 'up', slowIdx: 2 },
+        alignMode: 'none',
+        priceVsMaIdx: 0,
+        candleColor: 'same',
+      });
+
+      function syncTfModeUI() {
+        const tfMode = el('cfgTfMode').value;
+        const isDual = tfMode === '60m_5m';
+        el('blockRule60').classList.toggle('hidden', !isDual);
+        el('mtfHintBanner').classList.toggle('hidden', !isDual);
+        const tfLabels = { '60m': '60K', '60m_5m': '5K 進場層', '5m': '5K', '15m': '15K', '30m': '30K', '1d': '日K' };
+        el('lblExecRuleTitle').textContent = isDual
+          ? '②-B 小週期 5K 均線與K棒條件（找進場點）'
+          : `② 均線與K棒條件設定（${tfLabels[tfMode] || tfMode}）`;
       }
 
       function readConfig() {
         let sY = Number(el('cfgStartYear').value) || 2023;
         let eY = Number(el('cfgEndYear').value) || 2026;
         if (sY > eY) { [sY, eY] = [eY, sY]; el('cfgStartYear').value = sY; el('cfgEndYear').value = eY; }
-        const maPeriods = getMaPeriods();
+        const tfMode = el('cfgTfMode').value;
         return {
           symbol: el('cfgSymbol').value,
-          tf: el('cfgTf').value,
+          tfMode,
           startYear: sY,
           endYear: eY,
           session: el('cfgSession').value,
           direction: el('cfgDirection').value,
-          maType: el('cfgMaType').value,
-          maPeriods,
-          alignMode: el('cfgAlignMode').value,
-          slopeLookback: Math.max(1, Number(el('cfgSlopeLookback').value) || 1),
-          slopeReqs: [0, 1, 2, 3].map(i => el(`chkSlope${i}`).checked),
-          crossEnabled: el('chkCross1').checked,
-          crossFastIdx: Number(el('cfgCross1Fast').value) || 0,
-          crossSlowIdx: Number(el('cfgCross1Slow').value) || 2,
-          cross2Enabled: el('chkCross2').checked,
-          cross2FastIdx: Number(el('cfgCross2Fast').value) || 1,
-          cross2SlowIdx: Number(el('cfgCross2Slow').value) || 2,
-          closeVsMaIdx: Number(el('cfgCloseVsMa').value),
-          candleColorMode: el('chkCandleSameColor').checked ? 'same' : 'any',
-          exitType: el('cfgExitType').value,
+          triggerMode: el('cfgTriggerMode').value,
+          rule60: tfMode === '60m_5m' ? readRuleBlock('r60') : null,
+          execRule: readRuleBlock('rexec'),
+          useLongCandleExit: el('chkUseLongCandleExit').checked,
+          longCandleBodyPts: Math.max(5, Number(el('cfgLongCandleBodyPts').value) || 35),
+          trailDefenseOnly: el('cfgTrailDefenseOnly').value === 'true',
+          useMaExit: el('chkUseMaExit').checked,
           exitMaIdx: Number(el('cfgExitMaIdx').value) || 2,
-          exitCrossFastIdx: Number(el('cfgExitCrossFast').value) || 0,
-          exitCrossSlowIdx: Number(el('cfgExitCrossSlow').value) || 2,
           stopLossPts: Number(el('cfgStopLossPts').value) || 0,
           takeProfitPts: Number(el('cfgTakeProfitPts').value) || 0,
           costPts: Number(el('cfgCostPts').value) || 0,
           lots: Math.max(1, Number(el('cfgLots').value) || 1),
-          fillMode: el('cfgFillMode').value,
         };
       }
 
-      function buildRuleSummaryText(cfg) {
-        const p = cfg.maPeriods;
-        const parts = [];
-        if (cfg.alignMode === 'tri123') parts.push(`排列(${p[0]}/${p[1]}/${p[2]})`);
-        else if (cfg.alignMode === 'tri234') parts.push(`排列(${p[1]}/${p[2]}/${p[3]})`);
-        else if (cfg.alignMode === 'quad') parts.push(`四排(${p.join('/')})`);
+      function applyFullConfigToUI(cfg) {
+        if (!cfg) return;
+        el('cfgSymbol').value = cfg.symbol || 'TXF';
+        el('cfgTfMode').value = cfg.tfMode || '60m';
+        el('cfgStartYear').value = String(cfg.startYear || 2023);
+        el('cfgEndYear').value = String(cfg.endYear || 2026);
+        el('cfgSession').value = cfg.session || 'all';
+        el('cfgDirection').value = cfg.direction || 'long';
+        el('cfgTriggerMode').value = cfg.triggerMode || 'waitClose';
+        syncTfModeUI();
+        if (cfg.rule60) applyRuleBlock('r60', cfg.rule60);
+        if (cfg.execRule) applyRuleBlock('rexec', cfg.execRule);
+        el('chkUseLongCandleExit').checked = !!cfg.useLongCandleExit;
+        el('cfgLongCandleBodyPts').value = cfg.longCandleBodyPts || 35;
+        el('cfgTrailDefenseOnly').value = cfg.trailDefenseOnly === false ? 'false' : 'true';
+        el('chkUseMaExit').checked = !!cfg.useMaExit;
+        el('cfgExitMaIdx').value = String(cfg.exitMaIdx ?? 2);
+        el('cfgStopLossPts').value = cfg.stopLossPts || 0;
+        el('cfgTakeProfitPts').value = cfg.takeProfitPts || 0;
+        el('cfgCostPts').value = cfg.costPts ?? 3;
+        el('cfgLots').value = cfg.lots || 1;
+      }
 
-        const slopes = p.filter((_, i) => cfg.slopeReqs[i]).map(v => `MA${v}`);
-        if (slopes.length) parts.push(`${slopes.join('+')}同向`);
-        if (cfg.crossEnabled) parts.push(`MA${p[cfg.crossFastIdx]}穿MA${p[cfg.crossSlowIdx]}`);
-        if (cfg.cross2Enabled) parts.push(`MA${p[cfg.cross2FastIdx]}穿MA${p[cfg.cross2SlowIdx]}`);
-        if (cfg.closeVsMaIdx >= 0) parts.push(`站上MA${p[cfg.closeVsMaIdx]}`);
-        if (cfg.candleColorMode === 'same') parts.push('紅黑K確認');
-        return parts.length ? parts.join(' · ') : '無特定進場濾網';
+      function summarizeRuleBlockText(rule) {
+        if (!rule) return '';
+        const parts = [];
+        if (rule.alignMode && rule.alignMode !== 'none') {
+          const aMap = { tri123: '排(5/10/20)', mid234: '排(10/20/60)', quad1234: '排(5~60)', all5: '五線全排' };
+          parts.push(aMap[rule.alignMode] || rule.alignMode);
+        }
+        const slopeList = [];
+        (rule.slopes || []).forEach((s, idx) => {
+          if (s === 'up') slopeList.push(`${SMA_PERIODS[idx]}↗`);
+          else if (s === 'down') slopeList.push(`${SMA_PERIODS[idx]}↘`);
+        });
+        if (slopeList.length) parts.push(slopeList.join(' '));
+        (rule.crosses || []).forEach(c => {
+          if (c.enabled && c.fastIdx !== c.slowIdx) {
+            parts.push(`${SMA_PERIODS[c.fastIdx]}${c.dir === 'down' ? '下穿' : '上穿'}${SMA_PERIODS[c.slowIdx]}`);
+          }
+        });
+        if (rule.priceVsMaIdx >= 0) parts.push(`收>MA${SMA_PERIODS[rule.priceVsMaIdx]}`);
+        if (rule.candleColor === 'same') parts.push('紅黑K');
+        return parts.length ? parts.join(' · ') : '無條件限制';
+      }
+
+      function buildFullConfigSummary(cfg) {
+        const tfText = cfg.tfMode === '60m_5m' ? '60K+5K' : cfg.tfMode.replace('m', 'K');
+        const trigText = cfg.triggerMode === 'touchPrice' ? '價格經過動作' : '等收棒動作';
+        const exits = [];
+        if (cfg.useLongCandleExit) exits.push(`長紅低/黑高(≥${cfg.longCandleBodyPts})`);
+        if (cfg.useMaExit) exits.push(`破SMA${SMA_PERIODS[cfg.exitMaIdx]}`);
+        if (cfg.stopLossPts > 0) exits.push(`停損${cfg.stopLossPts}`);
+        const entryDesc = cfg.tfMode === '60m_5m'
+          ? `[60K] ${summarizeRuleBlockText(cfg.rule60)} ＋ [5K] ${summarizeRuleBlockText(cfg.execRule)}`
+          : summarizeRuleBlockText(cfg.execRule);
+        return `${tfText}｜${trigText}｜進場: ${entryDesc}｜出場: ${exits.join(' / ') || '無'}`;
       }
 
       function fmtSignPts(v) {
@@ -526,6 +679,8 @@
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
         el('panelCharts').classList.toggle('hidden', tabId !== 'charts');
         el('panelCharts').classList.toggle('flex', tabId === 'charts');
+        el('panelRecords').classList.toggle('hidden', tabId !== 'records');
+        el('panelRecords').classList.toggle('flex', tabId === 'records');
         el('panelTrades').classList.toggle('hidden', tabId !== 'trades');
         el('panelTrades').classList.toggle('flex', tabId === 'trades');
         if (tabId === 'charts') {
@@ -545,7 +700,7 @@
         const pfEl = el('kpiPF');
         pfEl.textContent = summary.profitFactor.toFixed(2);
         pfEl.className = `text-base font-bold tabular ${summary.profitFactor >= 1.2 ? 'text-amber-300' : 'text-slate-200'}`;
-        el('kpiAvgHold').textContent = `平均持倉 ${summary.avgHoldBars} 根`;
+        el('kpiAvgHold').textContent = `均持 ${summary.avgHoldBars} 根`;
 
         el('kpiMddPts').textContent = `-${summary.maxDdPts.toLocaleString()} 點`;
         el('kpiMddTwd').textContent = `-${fmtTwd(summary.maxDdTwd).replace(/^[+-]/, '')}`;
@@ -555,10 +710,93 @@
         expEl.className = `text-base font-bold tabular ${summary.avgPtsPerTrade >= 0 ? 'text-rose-400' : 'text-emerald-400'}`;
         el('kpiAvgWL').textContent = `均勝 +${summary.avgWinPts} / 均敗 ${summary.avgLossPts}`;
 
-        el('kpiRuleSummary').textContent = buildRuleSummaryText(cfg);
+        const tfStr = cfg.tfMode === '60m_5m' ? '60K+5K雙週期' : cfg.tfMode.replace('m', 'K');
+        const trigStr = cfg.triggerMode === 'touchPrice' ? '價格經過就動作' : '等收棒動作';
+        el('kpiRuleSummary').textContent = `${tfStr} · ${trigStr}`;
         el('tradesBadgeCount').textContent = summary.totalTrades;
       }
 
+      // Saved Backtest Records List (localStorage)
+      function loadRecordsFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_RECORDS_KEY);
+          savedRecords = raw ? JSON.parse(raw) : [];
+          if (!Array.isArray(savedRecords)) savedRecords = [];
+        } catch { savedRecords = []; }
+        renderRecordsTable();
+      }
+      function persistRecords() {
+        try { localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(savedRecords)); } catch {}
+        renderRecordsTable();
+      }
+
+      function addCurrentToRecordList() {
+        if (!latestResult) return;
+        const note = el('recordNoteInput').value.trim();
+        const cfg = latestResult.config;
+        const s = latestResult.summary;
+        const autoName = cfg.tfMode === '60m_5m' ? '60K+5K 雙週期' : `${cfg.tfMode.replace('m', 'K')} 策略`;
+        savedRecords.unshift({
+          id: Date.now(),
+          createdAt: new Date().toLocaleString('zh-TW', { hour12: false }),
+          name: note || autoName,
+          summaryText: buildFullConfigSummary(cfg),
+          tfMode: cfg.tfMode,
+          triggerMode: cfg.triggerMode,
+          config: JSON.parse(JSON.stringify(cfg)),
+          summary: { ...s },
+        });
+        el('recordNoteInput').value = '';
+        persistRecords();
+        el('statusBarText').textContent = `已加入「回測紀錄清單」（目前共 ${savedRecords.length} 筆）`;
+      }
+
+      function renderRecordsTable() {
+        el('recordsBadgeCount').textContent = savedRecords.length;
+        const tbody = el('recordsTableBody');
+        tbody.innerHTML = '';
+        if (!savedRecords.length) {
+          tbody.innerHTML = '<tr><td colspan="9" class="py-12 text-center text-slate-400">目前尚無紀錄，跑完回測後按上方「＋ 加入紀錄清單」即可保存比較。</td></tr>';
+          return;
+        }
+        savedRecords.forEach((rec, idx) => {
+          const s = rec.summary;
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/50 transition';
+          const netCls = s.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
+          const tfBadge = rec.tfMode === '60m_5m' ? '60K+5K' : rec.tfMode.replace('m', 'K');
+          const trigBadge = rec.triggerMode === 'touchPrice' ? '觸價' : '收棒';
+          tr.innerHTML = `
+            <td class="py-2 px-3">
+              <div class="font-bold text-slate-100">${rec.name} <span class="text-[10px] font-normal text-slate-400 ml-1">${rec.createdAt}</span></div>
+              <div class="text-[10.5px] text-slate-400 mt-0.5">${rec.summaryText}</div>
+            </td>
+            <td class="py-2 px-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-amber-200">${tfBadge} · ${trigBadge}</span></td>
+            <td class="py-2 px-2 text-right tabular">${s.totalTrades}</td>
+            <td class="py-2 px-2 text-right tabular">${s.winRate.toFixed(1)}%</td>
+            <td class="py-2 px-2 text-right font-bold tabular ${netCls}">${fmtSignPts(s.netPts)}</td>
+            <td class="py-2 px-2 text-right tabular ${netCls}">${fmtTwd(s.netTwd)}</td>
+            <td class="py-2 px-2 text-right tabular">${s.profitFactor.toFixed(2)}</td>
+            <td class="py-2 px-2 text-right tabular text-sky-300">-${s.maxDdPts.toLocaleString()}</td>
+            <td class="py-2 px-3 text-center whitespace-nowrap space-x-1">
+              <button class="rec-load-btn px-2 py-1 rounded text-[11px] bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/50">載入</button>
+              <button class="rec-del-btn px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-rose-500/25 text-slate-300 hover:text-rose-200 border border-slate-700">刪除</button>
+            </td>
+          `;
+          tr.querySelector('.rec-load-btn').addEventListener('click', () => {
+            applyFullConfigToUI(rec.config);
+            triggerBacktest();
+            switchTab('charts');
+          });
+          tr.querySelector('.rec-del-btn').addEventListener('click', () => {
+            savedRecords.splice(idx, 1);
+            persistRecords();
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      // Canvases
       function drawEquityCanvas() {
         const canvas = el('equityCanvas');
         if (!canvas || activeTab !== 'charts') return;
@@ -574,15 +812,13 @@
         ctx.fillRect(0, 0, w, h);
 
         if (!latestResult || !latestResult.equityCurve || latestResult.equityCurve.length < 2) {
-          ctx.fillStyle = '#64748b';
-          ctx.font = '12px "Noto Sans TC", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('尚無交易資料（可調整左側均線條件後按執行回測）', w / 2, h / 2);
+          ctx.fillStyle = '#64748b'; ctx.font = '12px "Noto Sans TC", sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('尚無成交筆數', w / 2, h / 2);
           return;
         }
 
         const curve = latestResult.equityCurve;
-        const padL = 56, padR = 16, padT = 14, padB = 18;
+        const padL = 56, padR = 16, padT = 14, padB = 16;
         const cw = w - padL - padR, ch = h - padT - padB;
         const eqH = ch * 0.72, ddTop = padT + eqH + 8, ddH = ch - eqH - 8;
 
@@ -599,9 +835,7 @@
         const yEq = (v) => padT + (1 - (v - minP) / (maxP - minP)) * eqH;
         const yDd = (dd) => ddTop + (dd / maxDd) * ddH;
 
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-        ctx.lineWidth = 1;
-        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)'; ctx.lineWidth = 1; ctx.font = '10px "JetBrains Mono", monospace';
         for (let g = 0; g <= 3; g++) {
           const gy = padT + (g / 3) * eqH;
           ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
@@ -611,8 +845,7 @@
 
         const zeroY = yEq(0);
         if (zeroY >= padT && zeroY <= padT + eqH) {
-          ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)';
-          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.25)'; ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(w - padR, zeroY); ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -620,16 +853,14 @@
         ctx.beginPath();
         curve.forEach((pt, idx) => idx === 0 ? ctx.moveTo(xAt(idx), yEq(pt.pts)) : ctx.lineTo(xAt(idx), yEq(pt.pts)));
         ctx.strokeStyle = curve[curve.length - 1].pts >= 0 ? '#fb7185' : '#34d399';
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        ctx.lineWidth = 2; ctx.stroke();
 
         ctx.beginPath();
         ctx.moveTo(xAt(0), ddTop);
         curve.forEach((pt, idx) => ctx.lineTo(xAt(idx), yDd(pt.ddPts)));
         ctx.lineTo(xAt(curve.length - 1), ddTop);
         ctx.closePath();
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-        ctx.fill();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)'; ctx.fill();
       }
 
       function drawKlineCanvas() {
@@ -645,10 +876,9 @@
 
         ctx.fillStyle = '#0d1320';
         ctx.fillRect(0, 0, w, h);
-
         if (!latestResult || !latestResult.chartData || !latestResult.chartData.bars.length) return;
 
-        const { bars, mas } = latestResult.chartData;
+        const { bars, smas } = latestResult.chartData;
         const trades = latestResult.trades || [];
         const total = bars.length;
         const visCount = Math.max(30, Math.min(total, chartView.visibleCount));
@@ -665,8 +895,8 @@
           const b = bars[i];
           if (b.low < lo) lo = b.low;
           if (b.high > hi) hi = b.high;
-          for (let m = 0; m < 4; m++) {
-            const mv = mas[m][i];
+          for (let m = 0; m < 5; m++) {
+            const mv = smas[m][i];
             if (Number.isFinite(mv)) { if (mv < lo) lo = mv; if (mv > hi) hi = mv; }
           }
         }
@@ -678,9 +908,7 @@
         const xAt = (idx) => padL + (idx - startIdx + 0.5) * stepX;
         const yAt = (price) => padT + (1 - (price - lo) / (hi - lo)) * ch;
 
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
-        ctx.lineWidth = 1;
-        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)'; ctx.lineWidth = 1; ctx.font = '10px "JetBrains Mono", monospace';
         for (let g = 0; g <= 4; g++) {
           const gy = padT + (g / 4) * ch;
           ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
@@ -688,6 +916,7 @@
           ctx.fillText(Math.round(hi - (g / 4) * (hi - lo)).toLocaleString(), w - padR + 5, gy + 3);
         }
 
+        // Candles
         for (let i = startIdx; i < endIdx; i++) {
           const b = bars[i];
           const x = xAt(i);
@@ -698,14 +927,14 @@
           ctx.fillRect(x - barW / 2, Math.min(yO, yC), barW, Math.max(1.5, Math.abs(yC - yO)));
         }
 
-        const maColors = ['#fbbf24', '#38bdf8', '#34d399', '#c084fc'];
-        for (let m = 3; m >= 0; m--) {
+        // 5 fixed SMAs (5, 10, 20, 60, 240)
+        for (let m = 4; m >= 0; m--) {
           ctx.beginPath();
-          ctx.strokeStyle = maColors[m];
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = SMA_COLORS[m];
+          ctx.lineWidth = m >= 3 ? 1.6 : 1.3;
           let started = false;
           for (let i = startIdx; i < endIdx; i++) {
-            const mv = mas[m][i];
+            const mv = smas[m][i];
             if (!Number.isFinite(mv)) { started = false; continue; }
             const x = xAt(i), y = yAt(mv);
             if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
@@ -713,6 +942,7 @@
           ctx.stroke();
         }
 
+        // Trades + 長紅低/長黑高 defense trail
         for (let tIdx = 0; tIdx < trades.length; tIdx++) {
           const tr = trades[tIdx];
           if (tr.exitIdx < startIdx || tr.entryIdx >= endIdx) continue;
@@ -720,6 +950,27 @@
           const x1 = xAt(tr.entryIdx), y1 = yAt(tr.entryPrice);
           const x2 = xAt(tr.exitIdx), y2 = yAt(tr.exitPrice);
           const isWin = tr.netPts >= 0;
+
+          // Draw 長紅低 / 長黑高 defense step line when focused or visible
+          if (isFoc && Array.isArray(tr.defenseTrail) && tr.defenseTrail.length) {
+            ctx.save();
+            ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([2, 2]);
+            for (let d = 0; d < tr.defenseTrail.length; d++) {
+              const seg = tr.defenseTrail[d];
+              const sIdx = Math.max(startIdx, seg.idx);
+              const eIdx = Math.min(endIdx - 1, d + 1 < tr.defenseTrail.length ? tr.defenseTrail[d + 1].idx : tr.exitIdx);
+              if (eIdx >= sIdx) {
+                const dy = yAt(seg.lvl);
+                ctx.beginPath();
+                ctx.moveTo(xAt(sIdx), dy);
+                ctx.lineTo(xAt(eIdx), dy);
+                ctx.stroke();
+              }
+            }
+            ctx.restore();
+          }
 
           ctx.save();
           ctx.strokeStyle = isFoc ? '#fbbf24' : (isWin ? 'rgba(251, 113, 133, 0.7)' : 'rgba(52, 211, 153, 0.7)');
@@ -731,20 +982,15 @@
           if (tr.entryIdx >= startIdx && tr.entryIdx < endIdx) {
             ctx.fillStyle = tr.side === '多' ? '#f59e0b' : '#38bdf8';
             ctx.beginPath();
-            if (tr.side === '多') {
-              ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - 5, y1 + 12); ctx.lineTo(x1 + 5, y1 + 12);
-            } else {
-              ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - 5, y1 - 12); ctx.lineTo(x1 + 5, y1 - 12);
-            }
+            if (tr.side === '多') { ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - 5, y1 + 12); ctx.lineTo(x1 + 5, y1 + 12); }
+            else { ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - 5, y1 - 12); ctx.lineTo(x1 + 5, y1 - 12); }
             ctx.closePath(); ctx.fill();
           }
-
           if (tr.exitIdx >= startIdx && tr.exitIdx < endIdx) {
             ctx.fillStyle = isWin ? '#fb7185' : '#34d399';
             ctx.beginPath(); ctx.arc(x2, y2, isFoc ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
             if (isFoc || count <= 180) {
-              ctx.font = 'bold 10px "JetBrains Mono", monospace';
-              ctx.textAlign = 'center';
+              ctx.font = 'bold 10px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
               ctx.fillStyle = isWin ? '#fda4af' : '#6ee7b7';
               ctx.fillText((tr.netPts >= 0 ? '+' : '') + tr.netPts, x2, y2 - 8);
             }
@@ -760,8 +1006,7 @@
 
         if (chartView.hoverIdx !== null && chartView.hoverIdx >= startIdx && chartView.hoverIdx < endIdx) {
           const hx = xAt(chartView.hoverIdx);
-          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-          ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
           ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, padT + ch); ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -775,7 +1020,7 @@
         el('lblFocusTrade').textContent = `#${tr.id} (${tr.side}) ${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
         const total = latestResult.chartData.bars.length;
         const mid = Math.round((tr.entryIdx + tr.exitIdx) / 2);
-        const span = Math.max(90, Math.min(240, (tr.exitIdx - tr.entryIdx) * 3 + 60));
+        const span = Math.max(80, Math.min(220, (tr.exitIdx - tr.entryIdx) * 3 + 50));
         chartView.visibleCount = span;
         chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
         switchTab('charts');
@@ -785,7 +1030,7 @@
         const tbody = el('tradesTableBody');
         tbody.innerHTML = '';
         if (!latestResult || !latestResult.trades.length) {
-          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">無成交筆數，請調整左側均線條件後重試</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">無成交筆數，請放寬或調整左側均線條件</td></tr>';
           return;
         }
         const fMode = el('tradeSideFilter').value;
@@ -821,6 +1066,7 @@
       function triggerBacktest() {
         const cfg = readConfig();
         reqCounter++;
+        el('btnAddRecord').disabled = true;
         el('statusBarText').textContent = '回測運算中…';
         worker.postMessage({ type: 'runBacktest', reqId: reqCounter, config: cfg });
       }
@@ -833,6 +1079,7 @@
           el('statusBarText').textContent = `錯誤：${msg.error}`;
         } else if (msg.type === 'backtestResult') {
           latestResult = msg;
+          el('btnAddRecord').disabled = false;
           const s = msg.summary;
           el('statusBarText').textContent = `完成！${s.startDate} ~ ${s.endDate}（${s.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms`;
           updateKpi(s, msg.config);
@@ -847,12 +1094,15 @@
         }
       };
 
-      // Events
-      ['cfgMaP0', 'cfgMaP1', 'cfgMaP2', 'cfgMaP3', 'cfgDirection', 'cfgExitType'].forEach(id => {
-        el(id).addEventListener('change', syncMaLabelsAndSelects);
+      // Bindings
+      el('cfgTfMode').addEventListener('change', syncTfModeUI);
+      el('btnRunBacktest').addEventListener('click', triggerBacktest);
+      el('btnAddRecord').addEventListener('click', addCurrentToRecordList);
+      el('btnClearAllRecords').addEventListener('click', () => {
+        savedRecords = [];
+        persistRecords();
       });
       document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
-      el('btnRunBacktest').addEventListener('click', triggerBacktest);
       el('tradeSideFilter').addEventListener('change', renderTradesTable);
       el('btnPrevTrade').addEventListener('click', () => {
         if (!latestResult || !latestResult.trades.length) return;
@@ -878,7 +1128,7 @@
       window.addEventListener('mouseup', () => { chartView.dragging = false; });
       kCanvas.addEventListener('mousemove', (e) => {
         if (!latestResult || !latestResult.chartData.bars.length) return;
-        const { bars, mas, maPeriods } = latestResult.chartData;
+        const { bars, smas } = latestResult.chartData;
         const rect = kCanvas.getBoundingClientRect();
         const padL = 10, padR = 58, cw = rect.width - padL - padR;
         const visCount = Math.max(30, Math.min(bars.length, chartView.visibleCount));
@@ -894,7 +1144,7 @@
         chartView.hoverIdx = idx;
         const b = bars[idx];
         if (b) {
-          const maStr = [0, 1, 2, 3].map(m => `M${maPeriods[m]}:${Number.isFinite(mas[m][idx]) ? mas[m][idx].toFixed(0) : '-'}`).join(' ');
+          const maStr = SMA_PERIODS.map((p, m) => `S${p}:${Number.isFinite(smas[m][idx]) ? smas[m][idx].toFixed(0) : '-'}`).join(' ');
           el('klineHoverInfo').textContent = `${b.dateStr} ${b.timeStr} ｜ 開${b.open} 高${b.high} 低${b.low} 收${b.close} ｜ ${maStr}`;
         }
         drawKlineCanvas();
@@ -914,7 +1164,8 @@
         if (activeTab === 'charts') { drawEquityCanvas(); drawKlineCanvas(); }
       });
 
-      syncMaLabelsAndSelects();
+      loadRecordsFromStorage();
+      syncTfModeUI();
       triggerBacktest();
     })();
   </script>
