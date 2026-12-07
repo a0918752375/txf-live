@@ -113,23 +113,29 @@
             </select>
           </div>
           <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">動作時機</label>
-            <select id="cfgTriggerMode" class="ctl-select font-semibold text-sky-200">
+            <label class="block text-[10px] text-slate-400 mb-0.5">進場時機</label>
+            <select id="cfgEntryTriggerMode" class="ctl-select font-semibold text-sky-200">
               <option value="waitClose" selected>等收棒才動作</option>
               <option value="touchPrice">價格經過就動作</option>
             </select>
           </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <div>
-              <label class="block text-[10px] text-slate-400 mb-0.5">成本(點)</label>
-              <input id="cfgCostPts" type="number" min="0" max="30" step="0.5" value="3" class="ctl-input tabular" />
-            </div>
-            <div>
-              <label class="block text-[10px] text-slate-400 mb-0.5">口數</label>
-              <input id="cfgLots" type="number" min="1" max="50" value="1" class="ctl-input tabular" />
-            </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">出場時機</label>
+            <select id="cfgExitTriggerMode" class="ctl-select font-semibold text-sky-200">
+              <option value="waitClose" selected>等收棒才動作</option>
+              <option value="touchPrice">價格經過就動作</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">成本(點)</label>
+            <input id="cfgCostPts" type="number" min="0" max="30" step="0.5" value="3" class="ctl-input tabular" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-slate-400 mb-0.5">口數</label>
+            <input id="cfgLots" type="number" min="1" max="50" value="1" class="ctl-input tabular" />
           </div>
         </div>
+        <div id="symbolDataNote" class="hidden text-[10.5px] leading-relaxed text-amber-300/90 bg-amber-950/35 border border-amber-500/30 rounded px-2 py-1.5"></div>
       </div>
 
       <!-- 2. Composable ENTRY Conditions -->
@@ -343,7 +349,7 @@
       const SMA_COLORS = ['#fbbf24', '#38bdf8', '#34d399', '#c084fc', '#f472b6'];
       const STORAGE_RECORDS_KEY = 'txf_backtest_saved_records_v2';
 
-      const worker = new Worker('/backtest_worker.js');
+      const worker = new Worker('/backtest_worker.js?v=' + Date.now());
       let reqCounter = 0;
       let latestResult = null;
       let activeTab = 'charts';
@@ -353,7 +359,7 @@
 
       // Dynamic condition lists (clean starter: pure 三線多排 + 長紅低/SMA20/停損80 exits)
       let entryConditions = [
-        { id: nextCondId++, kind: 'maAlign', enabled: true, tf: 'exec', preset: 'tri123', alignDir: 'auto', maA: 0, maB: 2 },
+        { id: nextCondId++, kind: 'maAlign', enabled: true, tf: 'exec', preset: 'tri123', alignDir: 'bull', maA: 0, maB: 2 },
       ];
       let exitConditions = [
         { id: nextCondId++, kind: 'longCandleDefense', enabled: true, minBodyPts: 35, trailOnly: true },
@@ -390,7 +396,7 @@
         const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
-          case 'maAlign': return { ...base, preset: 'tri123', alignDir: 'auto', maA: 0, maB: 2 };
+          case 'maAlign': return { ...base, preset: 'tri123', alignDir: isLong ? 'bull' : 'bear', maA: 0, maB: 2 };
           case 'maSlope': return { ...base, maIdx: 2, dir: isLong ? 'up' : 'down', lookback: 1 };
           case 'maCross': return { ...base, fastIdx: 0, dir: isLong ? 'up' : 'down', slowIdx: 2 };
           case 'priceVsMa': return { ...base, side: isLong ? 'above' : 'below', maIdx: 0 };
@@ -446,15 +452,14 @@
                   <option value="pair" ${c.preset === 'pair' ? 'selected' : ''}>自選兩條比較</option>
                 </select>
                 <select data-field="alignDir" class="ctl-select !w-20 text-[11px]">
-                  <option value="auto" ${c.alignDir === 'auto' ? 'selected' : ''}>依方向</option>
-                  <option value="bull" ${c.alignDir === 'bull' ? 'selected' : ''}>多排(&gt;)</option>
-                  <option value="bear" ${c.alignDir === 'bear' ? 'selected' : ''}>空排(&lt;)</option>
+                  <option value="bull" ${c.alignDir !== 'bear' ? 'selected' : ''}>多排</option>
+                  <option value="bear" ${c.alignDir === 'bear' ? 'selected' : ''}>空排</option>
                 </select>
               </div>
               ${c.preset === 'pair' ? `
                 <div class="flex items-center gap-1.5 mt-1.5 pl-1">
                   <select data-field="maA" class="ctl-select !py-0.5 text-[11px]">${smaOptsHtml(c.maA)}</select>
-                  <span class="text-[11px] text-slate-400 shrink-0">${c.alignDir === 'bear' ? '&lt;' : '&gt;'}</span>
+                  <span class="text-[11px] text-slate-400 shrink-0">${c.alignDir === 'bear' ? '低於' : '高於'}</span>
                   <select data-field="maB" class="ctl-select !py-0.5 text-[11px]">${smaOptsHtml(c.maB)}</select>
                 </div>` : ''}`;
           } else if (c.kind === 'maSlope') {
@@ -684,12 +689,31 @@
           endYear: eY,
           session: el('cfgSession').value,
           direction: el('cfgDirection').value,
-          triggerMode: el('cfgTriggerMode').value,
+          entryTriggerMode: el('cfgEntryTriggerMode').value,
+          exitTriggerMode: el('cfgExitTriggerMode').value,
           costPts: Number(el('cfgCostPts').value) || 0,
           lots: Math.max(1, Number(el('cfgLots').value) || 1),
           entryConditions: JSON.parse(JSON.stringify(entryConditions)),
           exitConditions: JSON.parse(JSON.stringify(exitConditions)),
         };
+      }
+
+      function updateSymbolDataNote() {
+        const noteEl = el('symbolDataNote');
+        if (!noteEl) return;
+        const sym = el('cfgSymbol').value;
+        const tf = el('cfgTfMode').value;
+        const sess = el('cfgSession').value;
+        let msg = '';
+        if (sym === 'TMF') {
+          msg = (tf === '1d' && sess === 'day')
+            ? 'ℹ️ 微台(TMF)日K資料自 2024-07-29 上市起計（共 571 根）；損益以每點 NT$10 計算。'
+            : 'ℹ️ 微台(TMF)於 2024-07-29 上市，分鐘線與全盤資料係沿用台指期歷史報價計算，每點損益為 NT$10（如成本 3 點＝NT$30）。';
+        } else if (sym === 'MXF' && tf === '1d' && sess === 'day') {
+          msg = 'ℹ️ 小台(MXF)日K資料自 2020-12-01 起計；損益以每點 NT$50 計算。';
+        }
+        noteEl.textContent = msg;
+        noteEl.classList.toggle('hidden', !msg);
       }
 
       function applyFullConfigToUI(cfg) {
@@ -699,12 +723,19 @@
         el('cfgStartYear').value = String(cfg.startYear || 2023);
         el('cfgEndYear').value = String(cfg.endYear || 2026);
         el('cfgSession').value = cfg.session || 'all';
-        el('cfgDirection').value = cfg.direction === 'short' ? 'short' : 'long';
-        el('cfgTriggerMode').value = cfg.triggerMode || 'waitClose';
+        const isShort = cfg.direction === 'short';
+        el('cfgDirection').value = isShort ? 'short' : 'long';
+        el('cfgEntryTriggerMode').value = cfg.entryTriggerMode || cfg.triggerMode || 'waitClose';
+        el('cfgExitTriggerMode').value = cfg.exitTriggerMode || cfg.triggerMode || 'waitClose';
         el('cfgCostPts').value = cfg.costPts ?? 3;
         el('cfgLots').value = cfg.lots || 1;
-        if (Array.isArray(cfg.entryConditions)) entryConditions = JSON.parse(JSON.stringify(cfg.entryConditions));
+        if (Array.isArray(cfg.entryConditions)) {
+          entryConditions = JSON.parse(JSON.stringify(cfg.entryConditions)).map(c =>
+            (c.kind === 'maAlign' && c.alignDir === 'auto') ? { ...c, alignDir: isShort ? 'bear' : 'bull' } : c
+          );
+        }
         if (Array.isArray(cfg.exitConditions)) exitConditions = JSON.parse(JSON.stringify(cfg.exitConditions));
+        updateSymbolDataNote();
         renderEntryConditions();
         renderExitConditions();
       }
@@ -712,7 +743,7 @@
       function describeEntryCond(c, tfMode) {
         const prefix = tfMode === '60m_5m' ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
         if (c.kind === 'maAlign') {
-          if (c.preset === 'pair') return `${prefix}${SMA_PERIODS[c.maA]}>${SMA_PERIODS[c.maB]}`;
+          if (c.preset === 'pair') return `${prefix}${SMA_PERIODS[c.maA]}${c.alignDir === 'bear' ? '低於' : '高於'}${SMA_PERIODS[c.maB]}`;
           const m = { tri123: '三線排(5/10/20)', mid234: '中三排(10/20/60)', quad1234: '四線排(5~60)', all5: '五線全排' };
           return `${prefix}${m[c.preset] || c.preset}`;
         }
@@ -828,7 +859,8 @@
           name: note || autoName,
           summaryText: buildFullConfigSummary(cfg),
           tfMode: cfg.tfMode,
-          triggerMode: cfg.triggerMode,
+          entryTriggerMode: cfg.entryTriggerMode,
+          exitTriggerMode: cfg.exitTriggerMode,
           config: JSON.parse(JSON.stringify(cfg)),
           summary: { ...s },
         });
@@ -851,7 +883,11 @@
           tr.className = 'hover:bg-slate-800/50 transition';
           const netCls = s.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
           const tfBadge = rec.tfMode === '60m_5m' ? '60K+5K' : rec.tfMode.replace('m', 'K');
-          const trigBadge = rec.triggerMode === 'touchPrice' ? '觸價' : '收棒';
+          const enMode = rec.entryTriggerMode || rec.triggerMode || 'waitClose';
+          const exMode = rec.exitTriggerMode || rec.triggerMode || 'waitClose';
+          const trigBadge = enMode === exMode
+            ? (enMode === 'touchPrice' ? '觸價' : '收棒')
+            : `進${enMode === 'touchPrice' ? '觸' : '收'}/出${exMode === 'touchPrice' ? '觸' : '收'}`;
           const srText = s.sharpeRatio !== undefined ? Number(s.sharpeRatio).toFixed(2) : '--';
           tr.innerHTML = `
             <td class="py-2 px-3">
@@ -1216,8 +1252,11 @@
         el('statusBarText').textContent = '參數已變更（尚未更新結果）— 請點右上角「▶ 執行回測」';
         el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
       }
-      ['cfgSymbol', 'cfgTfMode', 'cfgStartYear', 'cfgEndYear', 'cfgSession', 'cfgDirection', 'cfgTriggerMode', 'cfgCostPts', 'cfgLots'].forEach(id => {
+      ['cfgSymbol', 'cfgTfMode', 'cfgStartYear', 'cfgEndYear', 'cfgSession', 'cfgDirection', 'cfgEntryTriggerMode', 'cfgExitTriggerMode', 'cfgCostPts', 'cfgLots'].forEach(id => {
         el(id).addEventListener('change', markConfigDirty);
+      });
+      ['cfgSymbol', 'cfgTfMode', 'cfgSession'].forEach(id => {
+        el(id).addEventListener('change', updateSymbolDataNote);
       });
 
       // Add-condition chip handlers
@@ -1301,6 +1340,7 @@
       });
 
       loadRecordsFromStorage();
+      updateSymbolDataNote();
       renderEntryConditions();
       renderExitConditions();
       triggerBacktest();

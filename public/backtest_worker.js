@@ -470,7 +470,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const meta = CONTRACT_META[cfg.symbol] || CONTRACT_META.TXF;
   const pointValue = meta.mult * (cfg.lots || 1);
   const costPts = Number(cfg.costPts) || 0;
-  const isTouchMode = cfg.triggerMode === 'touchPrice';
+  const isEntryTouch = (cfg.entryTriggerMode || cfg.triggerMode) === 'touchPrice';
+  const isExitTouch = (cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
   const isDualMtf = cfg.tfMode === '60m_5m';
   const isLong = cfg.direction !== 'short';
 
@@ -575,7 +576,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     const b = execBars[i];
 
     // 1. Execute pending signal from bar i-1 (waitClose) at bar i open
-    if (!isTouchMode && pendingEnter && pos === 0) {
+    if (!isEntryTouch && pendingEnter && pos === 0) {
       pos = isLong ? 1 : -1;
       entryIdx = i;
       entryPrice = b.open;
@@ -632,7 +633,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             }
           }
         } else if (ec.kind === 'longCandleDefense' && defenseLvl !== null) {
-          if (isTouchMode) {
+          if (isExitTouch) {
             if (pos === 1 && b.low <= defenseLvl) {
               closeTrade(i, Math.min(b.open, defenseLvl), `觸破長紅低(${defenseLvl})`);
               exited = true;
@@ -652,7 +653,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
         } else if (ec.kind === 'breakMa') {
           const mIdx = Math.max(0, Math.min(4, Number(ec.maIdx) || 2));
           const per = SMA_PERIODS[mIdx];
-          if (isTouchMode) {
+          if (isExitTouch) {
             const sp = prevSumCloses(execBars, i, per);
             if (Number.isFinite(sp)) {
               const lvl = Math.round((sp / (per - 1)) * 100) / 100;
@@ -679,14 +680,42 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
         } else if (ec.kind === 'maCrossExit' && i > 0) {
           const f = Number(ec.fastIdx) || 0, s = Number(ec.slowIdx) || 2;
           if (f !== s) {
-            const cf = execSmas[f][i], cs = execSmas[s][i];
-            if (Number.isFinite(cf) && Number.isFinite(cs) && i < n - 1) {
-              if (pos === 1 && cf < cs) {
-                closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}死叉SMA${SMA_PERIODS[s]}`);
-                exited = true;
-              } else if (pos === -1 && cf > cs) {
-                closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}金叉SMA${SMA_PERIODS[s]}`);
-                exited = true;
+            if (isExitTouch) {
+              const pF = SMA_PERIODS[f], pS = SMA_PERIODS[s];
+              const spF = prevSumCloses(execBars, i, pF), spS = prevSumCloses(execBars, i, pS);
+              if (Number.isFinite(spF) && Number.isFinite(spS)) {
+                const diffAt = (px) => (spF + px) / pF - (spS + px) / pS;
+                const pCross = Math.round(((pF * spS - pS * spF) / (pS - pF)) * 100) / 100;
+                if (pos === 1) {
+                  if (diffAt(b.open) <= 0) {
+                    closeTrade(i, b.open, `SMA${pF}觸死叉SMA${pS}`);
+                    exited = true;
+                  } else if ((pF < pS && diffAt(b.low) <= 0) || (pF > pS && diffAt(b.high) <= 0)) {
+                    const fillP = pF < pS ? Math.min(b.open, pCross) : Math.max(b.open, pCross);
+                    closeTrade(i, fillP, `SMA${pF}觸死叉SMA${pS}`);
+                    exited = true;
+                  }
+                } else if (pos === -1) {
+                  if (diffAt(b.open) >= 0) {
+                    closeTrade(i, b.open, `SMA${pF}觸金叉SMA${pS}`);
+                    exited = true;
+                  } else if ((pF < pS && diffAt(b.high) >= 0) || (pF > pS && diffAt(b.low) >= 0)) {
+                    const fillP = pF < pS ? Math.max(b.open, pCross) : Math.min(b.open, pCross);
+                    closeTrade(i, fillP, `SMA${pF}觸金叉SMA${pS}`);
+                    exited = true;
+                  }
+                }
+              }
+            } else if (i < n - 1) {
+              const cf = execSmas[f][i], cs = execSmas[s][i];
+              if (Number.isFinite(cf) && Number.isFinite(cs)) {
+                if (pos === 1 && cf < cs) {
+                  closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}死叉SMA${SMA_PERIODS[s]}`);
+                  exited = true;
+                } else if (pos === -1 && cf > cs) {
+                  closeTrade(i + 1, execBars[i + 1].open, `SMA${SMA_PERIODS[f]}金叉SMA${SMA_PERIODS[s]}`);
+                  exited = true;
+                }
               }
             }
           }
@@ -696,20 +725,20 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             if (pos === 1) {
               let minL = Infinity;
               for (let j = i - nBars; j < i; j++) if (execBars[j].low < minL) minL = execBars[j].low;
-              if (isTouchMode && b.low <= minL) {
+              if (isExitTouch && b.low <= minL) {
                 closeTrade(i, Math.min(b.open, minL), `觸破前${nBars}低`);
                 exited = true;
-              } else if (!isTouchMode && i < n - 1 && b.close < minL) {
+              } else if (!isExitTouch && i < n - 1 && b.close < minL) {
                 closeTrade(i + 1, execBars[i + 1].open, `收破前${nBars}低`);
                 exited = true;
               }
             } else {
               let maxH = -Infinity;
               for (let j = i - nBars; j < i; j++) if (execBars[j].high > maxH) maxH = execBars[j].high;
-              if (isTouchMode && b.high >= maxH) {
+              if (isExitTouch && b.high >= maxH) {
                 closeTrade(i, Math.max(b.open, maxH), `觸過前${nBars}高`);
                 exited = true;
-              } else if (!isTouchMode && i < n - 1 && b.close > maxH) {
+              } else if (!isExitTouch && i < n - 1 && b.close > maxH) {
                 closeTrade(i + 1, execBars[i + 1].open, `收過前${nBars}高`);
                 exited = true;
               }
@@ -735,7 +764,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       }
 
       if (ok60) {
-        if (isTouchMode) {
+        if (isEntryTouch) {
           const fillP = evalExecEntryIntrabar(execBars, execSmas, i, condsExec, isLong);
           if (fillP !== null) {
             pos = isLong ? 1 : -1;
