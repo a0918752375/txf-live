@@ -111,16 +111,15 @@
           <div>
             <label class="block text-[10px] text-slate-400 mb-0.5">方向</label>
             <select id="cfgDirection" class="ctl-select">
-              <option value="long" selected>僅做多</option>
-              <option value="short">僅做空</option>
-              <option value="both">雙向對稱多空</option>
+              <option value="long" selected>做多</option>
+              <option value="short">做空</option>
             </select>
           </div>
           <div class="col-span-2">
-            <label class="block text-[10px] text-slate-400 mb-0.5">策略動作時機（進場交叉 / 跌破均線 / 破長紅低長黑高）</label>
+            <label class="block text-[10px] text-slate-400 mb-0.5">動作時機</label>
             <select id="cfgTriggerMode" class="ctl-select font-semibold text-sky-200">
-              <option value="waitClose" selected>等收棒才動作（K棒收盤確認後，於次根開盤成交）</option>
-              <option value="touchPrice">價格經過就動作（盤中觸及均線交叉價 / 防線立即成交）</option>
+              <option value="waitClose" selected>等收棒才動作</option>
+              <option value="touchPrice">價格經過就動作</option>
             </select>
           </div>
         </div>
@@ -250,8 +249,9 @@
           <div id="kpiAvgWL" class="text-[10px] tabular text-slate-400">--</div>
         </div>
         <div class="kpi-card">
-          <div class="text-[10px] text-slate-400">進出場模式摘要</div>
-          <div id="kpiRuleSummary" class="text-[10.5px] leading-snug text-amber-200 mt-0.5">--</div>
+          <div class="text-[10px] text-slate-400">夏普值 (Sharpe Ratio)</div>
+          <div id="kpiSharpe" class="text-base font-bold tabular text-slate-200">--</div>
+          <div id="kpiSharpeSub" class="text-[10px] tabular text-slate-400">依日損益年化 (√252)</div>
         </div>
       </div>
 
@@ -317,6 +317,7 @@
                   <th class="py-2 px-2 text-right">總淨損益(點)</th>
                   <th class="py-2 px-2 text-right">淨損益(NT$)</th>
                   <th class="py-2 px-2 text-right">PF</th>
+                  <th class="py-2 px-2 text-right">Sharpe</th>
                   <th class="py-2 px-2 text-right">MDD</th>
                   <th class="py-2 px-3 text-center">操作</th>
                 </tr>
@@ -420,7 +421,7 @@
             <div>
               <div class="flex items-center justify-between mb-1">
                 <span class="text-[11px] font-medium text-slate-300">各條均線方向（自由指定上揚或下彎）：</span>
-                <span class="text-[10px] text-slate-400">比前 <input id="${prefix}_slopeLookback" type="number" min="1" max="20" value="${defaults.slopeLookback || 1}" class="w-9 px-1 py-0 bg-[#090d16] border border-slate-700 rounded text-center text-[11px] tabular text-slate-200" /> 根</span>
+                <span class="text-[10px] text-slate-400" title="判斷均線上升或下降的基準：1 = 跟前1根均線數值比較（最靈敏），3 = 跟前3根比較（過濾走平小晃動）">斜率與前 <input id="${prefix}_slopeLookback" type="number" min="1" max="20" value="${defaults.slopeLookback || 1}" class="w-9 px-1 py-0 bg-[#090d16] border border-slate-700 rounded text-center text-[11px] tabular text-slate-200" /> 根比</span>
               </div>
               <div class="px-2 py-1 rounded bg-[#0a101b] border border-slate-800/90 divide-y divide-slate-800/70">
                 ${slopeRows}
@@ -611,7 +612,7 @@
         el('cfgStartYear').value = String(cfg.startYear || 2023);
         el('cfgEndYear').value = String(cfg.endYear || 2026);
         el('cfgSession').value = cfg.session || 'all';
-        el('cfgDirection').value = cfg.direction || 'long';
+        el('cfgDirection').value = (cfg.direction === 'short' ? 'short' : 'long');
         el('cfgTriggerMode').value = cfg.triggerMode || 'waitClose';
         syncTfModeUI();
         if (cfg.rule60) applyRuleBlock('r60', cfg.rule60);
@@ -710,9 +711,11 @@
         expEl.className = `text-base font-bold tabular ${summary.avgPtsPerTrade >= 0 ? 'text-rose-400' : 'text-emerald-400'}`;
         el('kpiAvgWL').textContent = `均勝 +${summary.avgWinPts} / 均敗 ${summary.avgLossPts}`;
 
-        const tfStr = cfg.tfMode === '60m_5m' ? '60K+5K雙週期' : cfg.tfMode.replace('m', 'K');
-        const trigStr = cfg.triggerMode === 'touchPrice' ? '價格經過就動作' : '等收棒動作';
-        el('kpiRuleSummary').textContent = `${tfStr} · ${trigStr}`;
+        const sr = Number(summary.sharpeRatio) || 0;
+        const srEl = el('kpiSharpe');
+        srEl.textContent = sr.toFixed(2);
+        srEl.className = `text-base font-bold tabular ${sr >= 1.5 ? 'text-amber-300' : (sr >= 0.8 ? 'text-rose-400' : (sr > 0 ? 'text-slate-200' : 'text-emerald-400'))}`;
+        el('kpiSharpeSub').textContent = `依 ${summary.tradingDays || 0} 交易日損益年化`;
         el('tradesBadgeCount').textContent = summary.totalTrades;
       }
 
@@ -756,7 +759,7 @@
         const tbody = el('recordsTableBody');
         tbody.innerHTML = '';
         if (!savedRecords.length) {
-          tbody.innerHTML = '<tr><td colspan="9" class="py-12 text-center text-slate-400">目前尚無紀錄，跑完回測後按上方「＋ 加入紀錄清單」即可保存比較。</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="10" class="py-12 text-center text-slate-400">目前尚無紀錄，跑完回測後按上方「＋ 加入紀錄清單」即可保存比較。</td></tr>';
           return;
         }
         savedRecords.forEach((rec, idx) => {
@@ -766,6 +769,7 @@
           const netCls = s.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
           const tfBadge = rec.tfMode === '60m_5m' ? '60K+5K' : rec.tfMode.replace('m', 'K');
           const trigBadge = rec.triggerMode === 'touchPrice' ? '觸價' : '收棒';
+          const srText = s.sharpeRatio !== undefined ? Number(s.sharpeRatio).toFixed(2) : '--';
           tr.innerHTML = `
             <td class="py-2 px-3">
               <div class="font-bold text-slate-100">${rec.name} <span class="text-[10px] font-normal text-slate-400 ml-1">${rec.createdAt}</span></div>
@@ -777,6 +781,7 @@
             <td class="py-2 px-2 text-right font-bold tabular ${netCls}">${fmtSignPts(s.netPts)}</td>
             <td class="py-2 px-2 text-right tabular ${netCls}">${fmtTwd(s.netTwd)}</td>
             <td class="py-2 px-2 text-right tabular">${s.profitFactor.toFixed(2)}</td>
+            <td class="py-2 px-2 text-right tabular text-amber-200">${srText}</td>
             <td class="py-2 px-2 text-right tabular text-sky-300">-${s.maxDdPts.toLocaleString()}</td>
             <td class="py-2 px-3 text-center whitespace-nowrap space-x-1">
               <button class="rec-load-btn px-2 py-1 rounded text-[11px] bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 border border-amber-400/50">載入</button>

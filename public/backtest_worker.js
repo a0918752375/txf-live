@@ -439,6 +439,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let winCount = 0, lossCount = 0, grossWin = 0, grossLoss = 0, totalHold = 0;
   const trades = [];
   const equityCurve = n ? [{ idx: 0, ts: execBars[0].ts, pts: 0, ddPts: 0 }] : [];
+  const dailyPnls = [];
+  let prevDayMtmEq = 0;
 
   function closeTrade(exitIdx, exitPrice, reason) {
     const rawPts = pos === 1 ? (exitPrice - entryPrice) : (entryPrice - exitPrice);
@@ -655,9 +657,20 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
         }
       }
     }
+
+    // Track mark-to-market daily PnL at day boundary (excluding final bar until post-close settle below)
+    if (i < n - 1 && execBars[i].dateStr !== execBars[i + 1].dateStr) {
+      const openUnrealized = pos !== 0 ? (pos === 1 ? (b.close - entryPrice) : (entryPrice - b.close)) : 0;
+      const mtmEq = cumPts + openUnrealized;
+      dailyPnls.push(mtmEq - prevDayMtmEq);
+      prevDayMtmEq = mtmEq;
+    }
   }
 
   if (pos !== 0 && n > 0) closeTrade(n - 1, execBars[n - 1].close, '期末平倉');
+  if (n > 0) {
+    dailyPnls.push(cumPts - prevDayMtmEq);
+  }
 
   const totalTrades = winCount + lossCount;
   const winRate = totalTrades ? (winCount / totalTrades) * 100 : 0;
@@ -666,9 +679,22 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const avgWin = winCount ? grossWin / winCount : 0;
   const avgLoss = lossCount ? -(grossLoss / lossCount) : 0;
 
+  let sharpeRatio = 0;
+  if (dailyPnls.length >= 2) {
+    const dMean = dailyPnls.reduce((a, b) => a + b, 0) / dailyPnls.length;
+    let dVar = 0;
+    for (let d = 0; d < dailyPnls.length; d++) {
+      const diff = dailyPnls[d] - dMean;
+      dVar += diff * diff;
+    }
+    const dStd = Math.sqrt(dVar / (dailyPnls.length - 1));
+    if (dStd > 0) sharpeRatio = (dMean / dStd) * Math.sqrt(252);
+  }
+
   return {
     summary: {
       barCount: n,
+      tradingDays: dailyPnls.length,
       startDate: execBars[0]?.dateStr || '',
       endDate: execBars[n - 1]?.dateStr || '',
       totalTrades,
@@ -680,6 +706,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       maxDdPts: Math.round(maxDdPts * 10) / 10,
       maxDdTwd: Math.round(maxDdPts * pointValue),
       profitFactor: Math.round(profitFactor * 100) / 100,
+      sharpeRatio: Math.round(sharpeRatio * 100) / 100,
       avgPtsPerTrade: Math.round(avgPts * 100) / 100,
       avgWinPts: Math.round(avgWin * 10) / 10,
       avgLossPts: Math.round(avgLoss * 10) / 10,
