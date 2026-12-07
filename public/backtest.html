@@ -169,6 +169,7 @@
         </div>
 
         <div id="exitConditionsList" class="space-y-1.5"></div>
+        <div id="exitTrapWarning" class="hidden text-[10.5px] leading-relaxed text-rose-200 bg-rose-950/45 border border-rose-500/50 rounded px-2 py-1.5"></div>
 
         <div class="pt-1 border-t border-slate-800/80 space-y-1.5">
           <div class="text-[10.5px] text-slate-400">＋ 新增出場條件：</div>
@@ -557,8 +558,24 @@
 
       function renderExitConditions() {
         const listEl = el('exitConditionsList');
-        const activeCnt = exitConditions.filter(c => c.enabled !== false).length;
+        const warnEl = el('exitTrapWarning');
+        const activeExits = exitConditions.filter(c => c.enabled !== false);
+        const activeCnt = activeExits.length;
         el('exitCountBadge').textContent = `${activeCnt} / ${exitConditions.length} 項啟用`;
+
+        const hasProfitOrTechExit = activeExits.some(c => c.kind !== 'stopLoss');
+        if (warnEl) {
+          if (activeCnt === 0) {
+            warnEl.textContent = '⚠️ 目前未啟用任何出場條件：進場後會一路抱到最後一天才「期末平倉」。';
+            warnEl.classList.remove('hidden');
+          } else if (!hasProfitOrTechExit) {
+            warnEl.textContent = '⚠️ 目前僅啟用「固定停損」，沒有任何獲利了結／破線出場條件！只要一筆進在低點未觸及停損，就會死抱到期末平倉、期間無法再進新單（容易呈現「1 勝抱到期末、其餘全停損」）。請至少勾選「長紅低/長黑高」、「跌破/站上均線」、「均線反穿」或「停利」之一。';
+            warnEl.classList.remove('hidden');
+          } else {
+            warnEl.textContent = '';
+            warnEl.classList.add('hidden');
+          }
+        }
 
         if (!exitConditions.length) {
           listEl.innerHTML = '<div class="text-[11px] text-slate-400 py-2 text-center border border-dashed border-slate-700 rounded">無出場條件（只會期末平倉），請從下方新增</div>';
@@ -1234,8 +1251,12 @@
           el('btnAddRecord').disabled = false;
           const s = msg.summary;
           const tfLabel = msg.config.tfMode === '60m_5m' ? '60K+5K' : msg.config.tfMode.replace('m', 'K').replace('1d', '日K');
-          el('statusBarText').textContent = `完成！${tfLabel} · ${s.startDate} ~ ${s.endDate}（${s.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms`;
-          el('statusBarText').className = 'text-[11px] text-slate-300 tabular';
+          const lastTr = msg.trades.length ? msg.trades[msg.trades.length - 1] : null;
+          const holdWarn = (lastTr && lastTr.reason === '期末平倉' && lastTr.holdBars >= 500)
+            ? ` ⚠️ 注意：#${lastTr.id} 自 ${lastTr.entryTime.slice(0, 10)} 持倉 ${lastTr.holdBars.toLocaleString()} 根至期末平倉（請檢查左側是否缺少技術／獲利出場條件）`
+            : '';
+          el('statusBarText').textContent = `完成！${tfLabel} · ${s.startDate} ~ ${s.endDate}（${s.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms${holdWarn}`;
+          el('statusBarText').className = holdWarn ? 'text-[11px] text-rose-300 tabular' : 'text-[11px] text-slate-300 tabular';
           updateKpi(s);
           renderTradesTable();
           focusedTradeIdx = msg.trades.length ? msg.trades.length - 1 : -1;
