@@ -967,6 +967,7 @@
         if (!latestResult || !latestResult.chartData || !latestResult.chartData.bars.length) return;
 
         const { bars, smas } = latestResult.chartData;
+        const offset = latestResult.chartData.offset || 0;
         const trades = latestResult.trades || [];
         const total = bars.length;
         const visCount = Math.max(30, Math.min(total, chartView.visibleCount));
@@ -1030,10 +1031,12 @@
 
         for (let tIdx = 0; tIdx < trades.length; tIdx++) {
           const tr = trades[tIdx];
-          if (tr.exitIdx < startIdx || tr.entryIdx >= endIdx) continue;
+          const eLocal = tr.entryIdx - offset;
+          const xLocal = tr.exitIdx - offset;
+          if (xLocal < startIdx || eLocal >= endIdx) continue;
           const isFoc = tIdx === focusedTradeIdx;
-          const x1 = xAt(tr.entryIdx), y1 = yAt(tr.entryPrice);
-          const x2 = xAt(tr.exitIdx), y2 = yAt(tr.exitPrice);
+          const x1 = xAt(eLocal), y1 = yAt(tr.entryPrice);
+          const x2 = xAt(xLocal), y2 = yAt(tr.exitPrice);
           const isWin = tr.netPts >= 0;
 
           if (isFoc && Array.isArray(tr.defenseTrail) && tr.defenseTrail.length) {
@@ -1041,8 +1044,9 @@
             ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]);
             for (let d = 0; d < tr.defenseTrail.length; d++) {
               const seg = tr.defenseTrail[d];
-              const sIdx = Math.max(startIdx, seg.idx);
-              const eIdx = Math.min(endIdx - 1, d + 1 < tr.defenseTrail.length ? tr.defenseTrail[d + 1].idx : tr.exitIdx);
+              const sIdx = Math.max(startIdx, seg.idx - offset);
+              const nextSegLocal = d + 1 < tr.defenseTrail.length ? (tr.defenseTrail[d + 1].idx - offset) : xLocal;
+              const eIdx = Math.min(endIdx - 1, nextSegLocal);
               if (eIdx >= sIdx) {
                 const dy = yAt(seg.lvl);
                 ctx.beginPath(); ctx.moveTo(xAt(sIdx), dy); ctx.lineTo(xAt(eIdx), dy); ctx.stroke();
@@ -1057,14 +1061,14 @@
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
           ctx.restore();
 
-          if (tr.entryIdx >= startIdx && tr.entryIdx < endIdx) {
+          if (eLocal >= startIdx && eLocal < endIdx) {
             ctx.fillStyle = tr.side === '多' ? '#f59e0b' : '#38bdf8';
             ctx.beginPath();
             if (tr.side === '多') { ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - 5, y1 + 12); ctx.lineTo(x1 + 5, y1 + 12); }
             else { ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - 5, y1 - 12); ctx.lineTo(x1 + 5, y1 - 12); }
             ctx.closePath(); ctx.fill();
           }
-          if (tr.exitIdx >= startIdx && tr.exitIdx < endIdx) {
+          if (xLocal >= startIdx && xLocal < endIdx) {
             ctx.fillStyle = isWin ? '#fb7185' : '#34d399';
             ctx.beginPath(); ctx.arc(x2, y2, isFoc ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
             if (isFoc || count <= 180) {
@@ -1090,18 +1094,40 @@
         }
       }
 
+      function centerChartOnTrade(tr) {
+        const cd = latestResult.chartData;
+        const offset = cd.offset || 0;
+        const total = cd.bars.length;
+        const eLocal = tr.entryIdx - offset;
+        const xLocal = tr.exitIdx - offset;
+        const mid = Math.round((eLocal + xLocal) / 2);
+        const span = Math.max(80, Math.min(220, (xLocal - eLocal) * 3 + 50));
+        chartView.visibleCount = span;
+        chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
+        switchTab('charts');
+      }
+
       function focusOnTrade(tradeListIndex) {
         if (!latestResult || !latestResult.trades.length) return;
         const idx = Math.max(0, Math.min(latestResult.trades.length - 1, tradeListIndex));
         focusedTradeIdx = idx;
         const tr = latestResult.trades[idx];
         el('lblFocusTrade').textContent = `#${tr.id} (${tr.side}) ${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
-        const total = latestResult.chartData.bars.length;
-        const mid = Math.round((tr.entryIdx + tr.exitIdx) / 2);
-        const span = Math.max(80, Math.min(220, (tr.exitIdx - tr.entryIdx) * 3 + 50));
-        chartView.visibleCount = span;
-        chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
-        switchTab('charts');
+
+        const cd = latestResult.chartData;
+        const offset = cd.offset || 0;
+        const total = cd.bars.length;
+        if (tr.entryIdx >= offset + 20 && tr.exitIdx < offset + total - 5) {
+          centerChartOnTrade(tr);
+        } else {
+          worker.postMessage({
+            type: 'getBarSlice',
+            reqId: reqCounter,
+            startIdx: Math.max(0, tr.entryIdx - 400),
+            endIdx: tr.exitIdx + 400,
+            focusTradeIdx: idx,
+          });
+        }
       }
 
       function renderTradesTable() {
@@ -1144,22 +1170,36 @@
       function triggerBacktest() {
         const cfg = readConfig();
         reqCounter++;
+        if (latestResult && latestResult.chartData) {
+          // Release heavy arrays before spawning new 22-year calculations
+          latestResult.chartData = { totalBars: 0, offset: 0, bars: [], smas: [] };
+        }
         el('btnAddRecord').disabled = true;
         el('statusBarText').textContent = '回測運算中…';
+        el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
         worker.postMessage({ type: 'runBacktest', reqId: reqCounter, config: cfg });
       }
 
       worker.onmessage = (e) => {
         const msg = e.data || {};
+        if (msg.reqId && msg.reqId !== reqCounter) return;
         if (msg.type === 'progress') {
           el('statusBarText').textContent = msg.message;
         } else if (msg.type === 'error') {
           el('statusBarText').textContent = `錯誤：${msg.error}`;
+          el('statusBarText').className = 'text-[11px] text-rose-400 tabular';
+        } else if (msg.type === 'barSlice') {
+          if (!latestResult) return;
+          latestResult.chartData = msg.chartData;
+          const tr = latestResult.trades[msg.focusTradeIdx];
+          if (tr) centerChartOnTrade(tr);
         } else if (msg.type === 'backtestResult') {
           latestResult = msg;
           el('btnAddRecord').disabled = false;
           const s = msg.summary;
-          el('statusBarText').textContent = `完成！${s.startDate} ~ ${s.endDate}（${s.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms`;
+          const tfLabel = msg.config.tfMode === '60m_5m' ? '60K+5K' : msg.config.tfMode.replace('m', 'K').replace('1d', '日K');
+          el('statusBarText').textContent = `完成！${tfLabel} · ${s.startDate} ~ ${s.endDate}（${s.barCount.toLocaleString()} 根 K 棒），耗時 ${msg.elapsedMs} ms`;
+          el('statusBarText').className = 'text-[11px] text-slate-300 tabular';
           updateKpi(s);
           renderTradesTable();
           focusedTradeIdx = msg.trades.length ? msg.trades.length - 1 : -1;
@@ -1171,6 +1211,14 @@
           drawKlineCanvas();
         }
       };
+
+      function markConfigDirty() {
+        el('statusBarText').textContent = '參數已變更（尚未更新結果）— 請點右上角「▶ 執行回測」';
+        el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
+      }
+      ['cfgSymbol', 'cfgTfMode', 'cfgStartYear', 'cfgEndYear', 'cfgSession', 'cfgDirection', 'cfgTriggerMode', 'cfgCostPts', 'cfgLots'].forEach(id => {
+        el(id).addEventListener('change', markConfigDirty);
+      });
 
       // Add-condition chip handlers
       document.querySelectorAll('.add-entry-btn').forEach(btn => {

@@ -13,6 +13,8 @@ const CONTRACT_META = {
 let manifestCache = null;
 const yearRawCache = new Map();
 const dailyCache = new Map();
+let cachedExecBars = [];
+let cachedExecSmas = [];
 
 function getTaiwanParts(tsMs) {
   const d = new Date(tsMs + TW_OFFSET_MS);
@@ -359,6 +361,53 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
         let maxH = -Infinity;
         for (let j = i - nBars; j < i; j++) if (bars[j].high > maxH) maxH = bars[j].high;
         reqMinP = Math.max(reqMinP, maxH);
+      }
+    } else if (cond.kind === 'maAlign') {
+      const applyPairBound = (idxA, idxB, wantAbove) => {
+        const na = SMA_PERIODS[idxA], nb = SMA_PERIODS[idxB];
+        if (na === nb) return true;
+        const sa = prevSumCloses(bars, i, na), sb = prevSumCloses(bars, i, nb);
+        if (!Number.isFinite(sa) || !Number.isFinite(sb)) return false;
+        const pEq = (na * sb - nb * sa) / (nb - na);
+        if (nb > na) {
+          if (wantAbove) reqMinP = Math.max(reqMinP, pEq + 0.01);
+          else reqMaxP = Math.min(reqMaxP, pEq - 0.01);
+        } else {
+          if (wantAbove) reqMaxP = Math.min(reqMaxP, pEq - 0.01);
+          else reqMinP = Math.max(reqMinP, pEq + 0.01);
+        }
+        return true;
+      };
+      if (cond.preset === 'pair') {
+        const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+        if (!applyPairBound(Number(cond.maA) || 0, Number(cond.maB) || 2, wantAbove)) return null;
+      } else {
+        const indices = getAlignIndices(cond.preset);
+        const wantBull = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
+        for (let k = 1; k < indices.length; k++) {
+          if (!applyPairBound(indices[k - 1], indices[k], wantBull)) return null;
+        }
+      }
+    } else if (cond.kind === 'maSlope') {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const per = SMA_PERIODS[mIdx];
+      const lb = Math.max(1, Number(cond.lookback) || 1);
+      if (i < lb) return null;
+      const past = smas[mIdx][i - lb];
+      const sp = prevSumCloses(bars, i, per);
+      if (!Number.isFinite(past) || !Number.isFinite(sp)) return null;
+      const pSlope = per * past - sp;
+      if (cond.dir === 'down') reqMaxP = Math.min(reqMaxP, pSlope - 0.01);
+      else reqMinP = Math.max(reqMinP, pSlope + 0.01);
+    } else if (cond.kind === 'maBiasLimit') {
+      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const per = SMA_PERIODS[mIdx];
+      const maxPts = Number(cond.maxPts) || 0;
+      const sp = prevSumCloses(bars, i, per);
+      if (!Number.isFinite(sp)) return null;
+      if (maxPts > 0) {
+        reqMinP = Math.max(reqMinP, (sp - per * maxPts) / (per - 1));
+        reqMaxP = Math.min(reqMaxP, (sp + per * maxPts) / (per - 1));
       }
     }
   }
@@ -771,6 +820,25 @@ self.onmessage = async (e) => {
   const msg = e.data || {};
   const reqId = msg.reqId;
   try {
+    if (msg.type === 'getBarSlice') {
+      if (!cachedExecBars.length) return;
+      const start = Math.max(0, Number(msg.startIdx) || 0);
+      const end = Math.min(cachedExecBars.length, Number(msg.endIdx) || cachedExecBars.length);
+      self.postMessage({
+        type: 'barSlice',
+        reqId,
+        focusTradeIdx: msg.focusTradeIdx,
+        chartData: {
+          totalBars: cachedExecBars.length,
+          offset: start,
+          bars: cachedExecBars.slice(start, end),
+          maPeriods: SMA_PERIODS,
+          smas: cachedExecSmas.map(a => Array.from(a.subarray(start, end))),
+        },
+      });
+      return;
+    }
+
     const cfg = msg.config || {};
     const t0 = performance.now();
     self.postMessage({ type: 'progress', reqId, message: '讀取歷史 K 線資料中…' });
@@ -802,8 +870,24 @@ self.onmessage = async (e) => {
     self.postMessage({ type: 'progress', reqId, message: `計算 SMA 5/10/20/60/240 與模擬回測中（${execBars.length.toLocaleString()} 根）…` });
 
     const execSmas = computeAll5SMAs(execBars);
+    cachedExecBars = execBars;
+    cachedExecSmas = execSmas;
+
     const res = runBacktestEngine(execBars, execSmas, bars60, smas60, cfg);
     const elapsedMs = Math.round(performance.now() - t0);
+
+    // Downsample equityCurve if huge (> 2500 pts) to keep main thread snappy on 22-year 5m backtests
+    let eqCurve = res.equityCurve;
+    if (eqCurve.length > 2500) {
+      const step = eqCurve.length / 2500;
+      const sampled = [];
+      for (let k = 0; k < 2500; k++) sampled.push(eqCurve[Math.floor(k * step)]);
+      sampled.push(eqCurve[eqCurve.length - 1]);
+      eqCurve = sampled;
+    }
+
+    const CHART_TAIL = 2500;
+    const winStart = Math.max(0, execBars.length - CHART_TAIL);
 
     self.postMessage({
       type: 'backtestResult',
@@ -812,11 +896,13 @@ self.onmessage = async (e) => {
       config: cfg,
       summary: res.summary,
       trades: res.trades,
-      equityCurve: res.equityCurve,
+      equityCurve: eqCurve,
       chartData: {
-        bars: execBars,
+        totalBars: execBars.length,
+        offset: winStart,
+        bars: execBars.slice(winStart),
         maPeriods: SMA_PERIODS,
-        smas: execSmas.map(a => Array.from(a)),
+        smas: execSmas.map(a => Array.from(a.subarray(winStart))),
       },
     });
   } catch (err) {
