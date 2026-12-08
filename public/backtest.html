@@ -465,12 +465,12 @@
         const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
-          case 'longCandleDefense': return { ...base, sizeMode: 'pr', halfLookback: 20, halfPr: 70, halfRelMult: 1.8, trailOnly: true, triggerMode: 'waitClose' };
+          case 'longCandleDefense': return { ...base, sizeMode: 'pr', halfLookback: 20, halfPr: 50, halfRelMult: 1.8, trailOnly: true, triggerMode: 'waitClose' };
           case 'breakMa': return { ...base, maIdx: 2, triggerMode: 'waitClose' };
           case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1, triggerMode: 'waitClose' };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2, triggerMode: 'waitClose' };
           case 'breakExtremeN': return { ...base, barsN: 3, triggerMode: 'waitClose' };
-          case 'entryBarDefense': return { ...base, prMode: 'any', prLookback: 20, prVal: 70, defenseAction: 'lowHigh', triggerMode: 'waitClose' };
+          case 'entryBarDefense': return { ...base, prMode: 'any', prLookback: 20, prVal: 50, defenseAction: 'lowHigh', triggerMode: 'waitClose' };
           case 'stopLoss': return { ...base, pts: 80 };
           case 'takeProfit': return { ...base, pts: 150 };
           case 'trailingStop': return { ...base, triggerPts: 100, distPts: 40 };
@@ -580,7 +580,7 @@
                     <option value="mult" ${relMode === 'mult' ? 'selected' : ''}>均值倍數 ≥</option>
                   </select>
                   ${isPrMode ? `
-                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：70 代表 PR70；設為 0 表示不限" />
+                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：50 代表 PR50；從 0 按上調鍵會直接跳至 50 再每次 ±5；0=不限" />
                     <span>(0=不限)</span>
                   ` : `
                     <input data-field="relMult" type="number" min="0" max="10" step="0.1" value="${c.relMult || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
@@ -693,7 +693,7 @@
                   <span class="text-rose-300">很長：近</span>
                   <input data-field="halfLookback" type="number" min="3" max="120" value="${c.halfLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
                   <span class="text-slate-400">根 PR ≥</span>
-                  <input data-field="halfPr" type="number" min="0" max="100" step="5" value="${c.halfPr ?? 70}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  <input data-field="halfPr" type="number" min="0" max="100" step="5" value="${c.halfPr ?? 50}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
                   <span class="text-slate-400">→守一半</span>
                 </div>` : `
                 <div class="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-300 pl-0.5" title="比前 N 根平均實體倍數高即認定為很長紅/黑K，改守 (最高+最低)÷2">
@@ -762,7 +762,7 @@
                     <span class="text-slate-400">近</span>
                     <input data-field="prLookback" type="number" min="3" max="120" value="${c.prLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
                     <span class="text-slate-400">根 PR ${prMode === 'ge' ? '≥' : '&lt;'}</span>
-                    <input data-field="prVal" type="number" min="1" max="100" step="5" value="${c.prVal ?? 70}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                    <input data-field="prVal" type="number" min="5" max="100" step="5" value="${c.prVal ?? 50}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
                   ` : ''}
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] pl-0.5">
@@ -824,6 +824,17 @@
 
       // Event delegation for condition lists (edit fields, toggle, delete)
       function bindConditionListDelegation(listEl, getList, renderFn) {
+        listEl.addEventListener('input', (e) => {
+          if (e.target.dataset.field !== 'relPr') return;
+          const card = e.target.closest('.cond-card');
+          if (!card) return;
+          const item = getList()[Number(card.dataset.idx)];
+          if (!item) return;
+          if (!e.inputType && (Number(item.relPr) || 0) === 0 && Number(e.target.value) === 5) {
+            e.target.value = '50';
+            item.relPr = 50;
+          }
+        });
         listEl.addEventListener('change', (e) => {
           const card = e.target.closest('.cond-card');
           if (!card) return;
@@ -955,7 +966,7 @@
         const tTag = TRIGGER_SUPPORTED_EXITS.has(c.kind) ? `(${c.triggerMode === 'touchPrice' ? '觸' : '收'})` : '';
         if (c.kind === 'longCandleDefense') {
           const mode = c.sizeMode === 'relative' ? 'mult' : (c.sizeMode || 'fixed');
-          if (mode === 'pr') return `${prefix}紅低/長半(近${c.halfLookback || 20}PR${c.halfPr ?? 70})${tTag}`;
+          if (mode === 'pr') return `${prefix}紅低/長半(近${c.halfLookback || 20}PR${c.halfPr ?? 50})${tTag}`;
           if (mode === 'mult') return `${prefix}紅低/長半(近${c.halfLookback || 20}棒${c.halfRelMult ?? 1.8}倍)${tTag}`;
           return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}${tTag}`;
         }
@@ -965,7 +976,7 @@
         if (c.kind === 'breakExtremeN') return `${prefix}破前${c.barsN}根極值${tTag}`;
         if (c.kind === 'entryBarDefense') {
           const pm = c.prMode || 'any';
-          const prTxt = pm === 'ge' ? `[近${c.prLookback || 20}PR≥${c.prVal ?? 70}]` : (pm === 'lt' ? `[近${c.prLookback || 20}PR<${c.prVal ?? 70}]` : '');
+          const prTxt = pm === 'ge' ? `[近${c.prLookback || 20}PR≥${c.prVal ?? 50}]` : (pm === 'lt' ? `[近${c.prLookback || 20}PR<${c.prVal ?? 50}]` : '');
           const actTxt = c.defenseAction === 'half' ? '一半' : (c.defenseAction === 'open' ? '開盤' : '低/高');
           return `${prefix}${prTxt}破進場K${actTxt}${tTag}`;
         }

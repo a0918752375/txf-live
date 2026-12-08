@@ -736,8 +736,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     let isHalf = false;
     let minPts = 0.01;
     if (mode === 'pr' || mode === 'mult') {
-      const th = resolveRelativeBodyThreshold(bars, barIdx, mode, cond.halfLookback || 20, cond.halfPr ?? 70, cond.halfRelMult);
-      const hasHalfCfg = mode === 'pr' ? (cond.halfPr ?? 70) > 0 : (cond.halfRelMult || 0) > 0;
+      const th = resolveRelativeBodyThreshold(bars, barIdx, mode, cond.halfLookback || 20, cond.halfPr ?? 50, cond.halfRelMult);
+      const hasHalfCfg = mode === 'pr' ? (cond.halfPr ?? 50) > 0 : (cond.halfRelMult || 0) > 0;
       if (hasHalfCfg && Number.isFinite(th) && absBody >= Math.max(0.01, th)) {
         isHalf = true;
       }
@@ -784,7 +784,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     const eb = bars[ebIdx];
     const prMode = ec.prMode || 'any';
     if (prMode === 'ge' || prMode === 'lt') {
-      const pct = Number(ec.prVal ?? 70);
+      const pct = Number(ec.prVal ?? 50);
       if (pct > 0) {
         const th = prevBodyQuantile(bars, ebIdx, ec.prLookback || 20, pct);
         if (!Number.isFinite(th)) return null;
