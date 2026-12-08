@@ -222,6 +222,23 @@ function prevSumCloses(bars, i, period) {
   return s;
 }
 
+function computePrefixAbsBodies(bars) {
+  const pref = new Float64Array(bars.length + 1);
+  for (let i = 0; i < bars.length; i++) {
+    pref[i + 1] = pref[i] + Math.abs(bars[i].close - bars[i].open);
+  }
+  return pref;
+}
+
+function avgPrevBody(bars, idx, lookbackN) {
+  const N = Math.max(1, Number(lookbackN) || 20);
+  if (idx < 3) return NaN;
+  const pref = bars._prefBody || (bars._prefBody = computePrefixAbsBodies(bars));
+  const start = Math.max(0, idx - N);
+  const cnt = idx - start;
+  return cnt > 0 ? (pref[idx] - pref[start]) / cnt : NaN;
+}
+
 function getAlignIndices(preset) {
   if (preset === 'tri123') return [0, 1, 2];       // 5, 10, 20
   if (preset === 'mid234') return [1, 2, 3];       // 10, 20, 60
@@ -293,6 +310,10 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
       if (cond.color === 'black' && !(body < 0)) return false;
       if (cond.minBodyPts > 0 && absBody < Number(cond.minBodyPts)) return false;
       if (cond.minBodyPct > 0 && (absBody / range) * 100 < Number(cond.minBodyPct)) return false;
+      if (cond.relMult > 0) {
+        const avgB = avgPrevBody(bars, idx, cond.relLookback || 20);
+        if (!Number.isFinite(avgB) || absBody < avgB * Number(cond.relMult)) return false;
+      }
       return true;
     }
 
@@ -371,8 +392,18 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
       if (cond.side === 'below') reqMaxP = Math.min(reqMaxP, lvl);
       else reqMinP = Math.max(reqMinP, lvl);
     } else if (cond.kind === 'candlePattern') {
-      if (cond.color === 'red') reqMinP = Math.max(reqMinP, b.open + Math.max(0.01, Number(cond.minBodyPts) || 0));
-      else if (cond.color === 'black') reqMaxP = Math.min(reqMaxP, b.open - Math.max(0.01, Number(cond.minBodyPts) || 0));
+      let reqPts = Math.max(0.01, Number(cond.minBodyPts) || 0);
+      if (cond.relMult > 0) {
+        const avgB = avgPrevBody(bars, i, cond.relLookback || 20);
+        if (!Number.isFinite(avgB)) return null;
+        reqPts = Math.max(reqPts, avgB * Number(cond.relMult));
+      }
+      if (cond.color === 'red') reqMinP = Math.max(reqMinP, b.open + reqPts);
+      else if (cond.color === 'black') reqMaxP = Math.min(reqMaxP, b.open - reqPts);
+      else if (reqPts > 0.01) {
+        if (isLong) reqMinP = Math.max(reqMinP, b.open + reqPts);
+        else reqMaxP = Math.min(reqMaxP, b.open - reqPts);
+      }
     } else if (cond.kind === 'breakoutN') {
       const nBars = Math.max(1, Number(cond.barsN) || 5);
       if (i < nBars) return null;
@@ -504,17 +535,16 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const conds60 = isDualMtf ? activeEntry.filter(c => c.tf === '60m') : [];
   const condsExec = isDualMtf ? activeEntry.filter(c => c.tf !== '60m') : activeEntry;
 
+  execBars._prefBody = computePrefixAbsBodies(execBars);
+  if (bars60) bars60._prefBody = computePrefixAbsBodies(bars60);
+
   const activeExit = (cfg.exitConditions || []).filter(c => c.enabled !== false);
   const longCandleExitCond = activeExit.find(c => c.kind === 'longCandleDefense' && !(isDualMtf && c.tf === '60m'));
   const useLongCandleExit = !!longCandleExitCond;
-  const longCandleBodyPts = Math.max(0.01, Number(longCandleExitCond?.minBodyPts ?? 35));
-  const longCandleHalfPts = Math.max(0, Number(longCandleExitCond?.halfBodyPts ?? 0));
   const trailDefenseOnly = longCandleExitCond?.trailOnly !== false;
 
   const longCandleExit60Cond = isDualMtf ? activeExit.find(c => c.kind === 'longCandleDefense' && c.tf === '60m') : null;
   const useLongCandle60Exit = !!longCandleExit60Cond;
-  const longCandle60BodyPts = Math.max(0.01, Number(longCandleExit60Cond?.minBodyPts ?? 35));
-  const longCandle60HalfPts = Math.max(0, Number(longCandleExit60Cond?.halfBodyPts ?? 0));
   const trailDefense60Only = longCandleExit60Cond?.trailOnly !== false;
 
   // Map each 5m exec bar -> index of LAST CLOSED 60m bar strictly before current 60m bucket,
@@ -608,11 +638,25 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
   }
 
-  function computeCandleDefenseCandidate(bar, minPts, halfPts) {
+  function computeCandleDefenseCandidate(bars, barIdx, cond) {
+    if (!cond) return null;
+    const bar = bars[barIdx];
     const body = bar.close - bar.open;
     const absBody = pos === 1 ? body : -body;
     if (absBody <= 0) return null;
-    const isHalf = halfPts > 0 && absBody >= halfPts;
+
+    let isHalf = false;
+    const minPts = Math.max(0.01, Number(cond.minBodyPts ?? 35));
+    if (cond.sizeMode === 'relative') {
+      const mult = Number(cond.halfRelMult) || 0;
+      if (mult > 0) {
+        const avgB = avgPrevBody(bars, barIdx, cond.halfLookback || 20);
+        if (Number.isFinite(avgB) && absBody >= avgB * mult) isHalf = true;
+      }
+    } else {
+      const halfPts = Math.max(0, Number(cond.halfBodyPts ?? 0));
+      if (halfPts > 0 && absBody >= halfPts) isHalf = true;
+    }
     if (!isHalf && absBody < minPts) return null;
     const lvl = isHalf
       ? Math.round(((bar.high + bar.low) / 2) * 100) / 100
@@ -622,9 +666,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
 
   function maybeUpdateDefense60FromBar(idx60) {
     if (!useLongCandle60Exit || !bars60 || idx60 < 0 || idx60 >= bars60.length) return;
-    const b60 = bars60[idx60];
-    if (b60.ts < entry60BucketTs) return;
-    const cand = computeCandleDefenseCandidate(b60, longCandle60BodyPts, longCandle60HalfPts);
+    if (bars60[idx60].ts < entry60BucketTs) return;
+    const cand = computeCandleDefenseCandidate(bars60, idx60, longCandleExit60Cond);
     if (!cand) return;
     const shouldReplace = !trailDefense60Only || defenseLvl60 === null
       || (pos === 1 ? cand.lvl > defenseLvl60 : cand.lvl < defenseLvl60);
@@ -636,7 +679,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
 
   function maybeUpdateDefenseFromBar(barIdx) {
     if (!useLongCandleExit || barIdx < 0 || barIdx >= n) return;
-    const cand = computeCandleDefenseCandidate(execBars[barIdx], longCandleBodyPts, longCandleHalfPts);
+    const cand = computeCandleDefenseCandidate(execBars, barIdx, longCandleExitCond);
     if (!cand) return;
     const shouldReplace = !trailDefenseOnly || defenseLvl === null
       || (pos === 1 ? cand.lvl > defenseLvl : cand.lvl < defenseLvl);

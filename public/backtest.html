@@ -458,7 +458,7 @@
           case 'maSlope': return { ...base, maIdx: 2, dir: isLong ? 'up' : 'down', lookback: 1 };
           case 'maCross': return { ...base, fastIdx: 0, dir: isLong ? 'up' : 'down', slowIdx: 2 };
           case 'priceVsMa': return { ...base, side: isLong ? 'above' : 'below', maIdx: 0 };
-          case 'candlePattern': return { ...base, color: isLong ? 'red' : 'black', minBodyPts: 0, minBodyPct: 0 };
+          case 'candlePattern': return { ...base, color: isLong ? 'red' : 'black', minBodyPts: 0, minBodyPct: 0, relLookback: 20, relMult: 0 };
           case 'breakoutN': return { ...base, dir: isLong ? 'breakHigh' : 'breakLow', barsN: 5 };
           case 'maBiasLimit': return { ...base, maIdx: 2, maxPts: 150 };
           default: return base;
@@ -469,7 +469,7 @@
         const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
-          case 'longCandleDefense': return { ...base, minBodyPts: 10, halfBodyPts: 80, trailOnly: true };
+          case 'longCandleDefense': return { ...base, sizeMode: 'relative', minBodyPts: 0, halfLookback: 20, halfRelMult: 1.8, halfBodyPts: 80, trailOnly: true };
           case 'breakMa': return { ...base, maIdx: 2 };
           case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1 };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2 };
@@ -572,6 +572,13 @@
                     <input data-field="minBodyPts" type="number" min="0" max="500" step="5" value="${c.minBodyPts || 0}" class="ctl-input !w-14 !py-0.5 text-center tabular" />點
                   </span>
                 </div>
+                <div class="flex flex-wrap items-center gap-1.5 pl-1 text-[10.5px] text-slate-400">
+                  <span class="text-amber-200">相對長度 ≥ 近</span>
+                  <input data-field="relLookback" type="number" min="3" max="120" value="${c.relLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
+                  <span>根平均</span>
+                  <input data-field="relMult" type="number" min="0" max="10" step="0.1" value="${c.relMult || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  <span>倍 (0=不限)</span>
+                </div>
                 <div class="flex items-center gap-1.5 pl-1 text-[10.5px] text-slate-400">
                   <span>實體佔比 ≥</span>
                   <input data-field="minBodyPct" type="number" min="0" max="100" step="5" value="${c.minBodyPct || 0}" class="ctl-input !w-14 !py-0.5 text-center tabular" />
@@ -658,22 +665,34 @@
             </select>` : '';
           let bodyHtml = '';
           if (c.kind === 'longCandleDefense') {
+            const isRel = c.sizeMode === 'relative';
             bodyHtml = `
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-bold text-amber-300">🛡️ 紅黑K低/半防守</span>
-                  <span class="text-[10px] text-slate-400">(多守紅 / 空守黑)</span>
+                  <span class="text-[11px] font-bold text-amber-300 shrink-0">🛡️ 紅黑K低/半防守</span>
+                  <select data-field="sizeMode" class="ctl-select !w-auto !py-0.5 text-[10.5px] text-sky-200">
+                    <option value="relative" ${isRel ? 'selected' : ''}>相對近N根倍數</option>
+                    <option value="fixed" ${!isRel ? 'selected' : ''}>固定點數</option>
+                  </select>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300 pl-0.5">
                   <span>普通：實體≥</span>
-                  <input data-field="minBodyPts" type="number" min="0" max="500" step="1" value="${c.minBodyPts ?? 10}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  <input data-field="minBodyPts" type="number" min="0" max="500" step="1" value="${c.minBodyPts ?? (isRel ? 0 : 10)}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
                   <span class="text-slate-400">點→守低/高</span>
                 </div>
+                ${isRel ? `
+                <div class="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-300 pl-0.5" title="比前 N 根平均實體倍數高即認定為長紅/長黑，改守 (最高+最低)÷2">
+                  <span class="text-rose-300">很長：≥近</span>
+                  <input data-field="halfLookback" type="number" min="3" max="120" value="${c.halfLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
+                  <span class="text-slate-400">根均值</span>
+                  <input data-field="halfRelMult" type="number" min="0" max="10" step="0.1" value="${c.halfRelMult ?? 1.8}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  <span class="text-slate-400">倍→守一半</span>
+                </div>` : `
                 <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300 pl-0.5" title="高低一半 = (最高價 + 最低價) ÷ 2；設 0 表示停用">
                   <span class="text-rose-300">超長：實體≥</span>
                   <input data-field="halfBodyPts" type="number" min="0" max="1000" step="5" value="${c.halfBodyPts ?? 0}" class="ctl-input !w-14 !py-0.5 text-center tabular" />
                   <span class="text-slate-400">點→守一半(0=關)</span>
-                </div>
+                </div>`}
                 <div class="pl-0.5">
                   <select data-field="trailOnly" class="ctl-select !py-0.5 text-[11px]">
                     <option value="true" ${c.trailOnly !== false ? 'selected' : ''}>防守線只進不退（墊高/壓低）</option>
@@ -788,7 +807,7 @@
             item[field] = Number(e.target.value);
           } else {
             item[field] = e.target.value;
-            if (field === 'preset' || field === 'alignDir') renderFn();
+            if (field === 'preset' || field === 'alignDir' || field === 'sizeMode') renderFn();
           }
         });
         listEl.addEventListener('click', (e) => {
@@ -881,8 +900,9 @@
         if (c.kind === 'priceVsMa') return `${prefix}價${c.side === 'below' ? '<' : '>'}SMA${SMA_PERIODS[c.maIdx]}`;
         if (c.kind === 'candlePattern') {
           const pts = c.minBodyPts > 0 ? `≥${c.minBodyPts}點` : '';
+          const rel = c.relMult > 0 ? `≥近${c.relLookback || 20}均值${c.relMult}倍` : '';
           const col = c.color === 'red' ? '紅K' : (c.color === 'black' ? '黑K' : 'K棒');
-          return `${prefix}${col}${pts}`;
+          return `${prefix}${col}${pts}${rel}`;
         }
         if (c.kind === 'breakoutN') return `${prefix}${c.dir === 'breakLow' ? '破' : '過'}前${c.barsN}根`;
         if (c.kind === 'maBiasLimit') return `${prefix}距SMA${SMA_PERIODS[c.maIdx]}≤${c.maxPts}`;
@@ -892,7 +912,10 @@
       function describeExitCond(c, tfMode) {
         const tfKinds = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
         const prefix = (tfMode === '60m_5m' && tfKinds.has(c.kind)) ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
-        if (c.kind === 'longCandleDefense') return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}`;
+        if (c.kind === 'longCandleDefense') {
+          if (c.sizeMode === 'relative') return `${prefix}紅低/長半(近${c.halfLookback || 20}棒${c.halfRelMult || 1.8}倍)`;
+          return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}`;
+        }
         if (c.kind === 'breakMa') return `${prefix}破SMA${SMA_PERIODS[c.maIdx]}`;
         if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
         if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
