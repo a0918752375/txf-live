@@ -113,16 +113,9 @@
               <option value="short">做空</option>
             </select>
           </div>
-          <div>
+          <div class="col-span-2">
             <label class="block text-[10px] text-slate-400 mb-0.5">進場時機</label>
             <select id="cfgEntryTriggerMode" class="ctl-select font-semibold text-sky-200">
-              <option value="waitClose" selected>等收棒才動作</option>
-              <option value="touchPrice">價格經過就動作</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10px] text-slate-400 mb-0.5">出場時機</label>
-            <select id="cfgExitTriggerMode" class="ctl-select font-semibold text-sky-200">
               <option value="waitClose" selected>等收棒才動作</option>
               <option value="touchPrice">價格經過就動作</option>
             </select>
@@ -435,6 +428,7 @@
       };
 
       const el = (id) => document.getElementById(id);
+      const TRIGGER_SUPPORTED_EXITS = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
 
       (function initYears() {
         const s = el('cfgStartYear'), e = el('cfgEndYear');
@@ -469,12 +463,12 @@
         const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
-          case 'longCandleDefense': return { ...base, sizeMode: 'pr', halfLookback: 20, halfPr: 70, halfRelMult: 1.8, trailOnly: true };
-          case 'breakMa': return { ...base, maIdx: 2 };
-          case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1 };
-          case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2 };
-          case 'breakExtremeN': return { ...base, barsN: 3 };
-          case 'entryBarDefense': return { ...base };
+          case 'longCandleDefense': return { ...base, sizeMode: 'pr', halfLookback: 20, halfPr: 70, halfRelMult: 1.8, trailOnly: true, triggerMode: 'waitClose' };
+          case 'breakMa': return { ...base, maIdx: 2, triggerMode: 'waitClose' };
+          case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1, triggerMode: 'waitClose' };
+          case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2, triggerMode: 'waitClose' };
+          case 'breakExtremeN': return { ...base, barsN: 3, triggerMode: 'waitClose' };
+          case 'entryBarDefense': return { ...base, triggerMode: 'waitClose' };
           case 'stopLoss': return { ...base, pts: 80 };
           case 'takeProfit': return { ...base, pts: 150 };
           case 'trailingStop': return { ...base, triggerPts: 100, distPts: 40 };
@@ -661,13 +655,21 @@
         }
 
         const isDual = el('cfgTfMode').value === '60m_5m';
-        const tfSupportedExits = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
         listEl.innerHTML = exitConditions.map((c, idx) => {
-          const tfPicker = (isDual && tfSupportedExits.has(c.kind)) ? `
+          const tfPicker = (isDual && TRIGGER_SUPPORTED_EXITS.has(c.kind)) ? `
             <select data-field="tf" class="ctl-select !w-16 !py-0.5 text-[10.5px] font-bold ${c.tf === '60m' ? 'text-sky-300 border-sky-500/40' : 'text-amber-300 border-amber-500/40'}">
               <option value="exec" ${c.tf !== '60m' ? 'selected' : ''}>5K</option>
               <option value="60m" ${c.tf === '60m' ? 'selected' : ''}>60K</option>
             </select>` : '';
+          const isTouch = c.triggerMode === 'touchPrice';
+          const trigPickerHtml = TRIGGER_SUPPORTED_EXITS.has(c.kind) ? `
+            <div class="flex items-center gap-1.5 mt-1.5 pt-1 border-t border-slate-700/50 text-[10.5px]">
+              <span class="text-slate-400 shrink-0">出場時機</span>
+              <select data-field="triggerMode" class="ctl-select !py-0.5 text-[10.5px] font-semibold ${isTouch ? 'text-amber-300 border-amber-500/40' : 'text-sky-200'}">
+                <option value="waitClose" ${!isTouch ? 'selected' : ''}>等收棒才動作</option>
+                <option value="touchPrice" ${isTouch ? 'selected' : ''}>價格經過就動作</option>
+              </select>
+            </div>` : '';
           let bodyHtml = '';
           if (c.kind === 'longCandleDefense') {
             const uiMode = (c.sizeMode === 'mult' || c.sizeMode === 'relative') ? 'mult' : 'pr';
@@ -781,7 +783,7 @@
               <div class="flex items-start justify-between gap-2">
                 <div class="flex items-start gap-1.5 flex-1 min-w-0">
                   <input data-field="enabled" type="checkbox" class="accent-emerald-400 mt-1 shrink-0" ${c.enabled !== false ? 'checked' : ''} title="勾選啟用 / 取消暫停" />
-                  <div class="flex-1 min-w-0">${bodyHtml}</div>
+                  <div class="flex-1 min-w-0">${bodyHtml}${trigPickerHtml}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${tfPicker}
@@ -811,7 +813,7 @@
             item[field] = Number(e.target.value);
           } else {
             item[field] = e.target.value;
-            if (field === 'preset' || field === 'alignDir' || field === 'sizeMode' || field === 'relMode') renderFn();
+            if (field === 'preset' || field === 'alignDir' || field === 'sizeMode' || field === 'relMode' || field === 'triggerMode') renderFn();
           }
         });
         listEl.addEventListener('click', (e) => {
@@ -842,7 +844,6 @@
           session: el('cfgSession').value,
           direction: el('cfgDirection').value,
           entryTriggerMode: el('cfgEntryTriggerMode').value,
-          exitTriggerMode: el('cfgExitTriggerMode').value,
           costPts: Number(el('cfgCostPts').value) || 0,
           lots: Math.max(1, Number(el('cfgLots').value) || 1),
           entryConditions: JSON.parse(JSON.stringify(entryConditions)),
@@ -878,7 +879,7 @@
         const isShort = cfg.direction === 'short';
         el('cfgDirection').value = isShort ? 'short' : 'long';
         el('cfgEntryTriggerMode').value = cfg.entryTriggerMode || cfg.triggerMode || 'waitClose';
-        el('cfgExitTriggerMode').value = cfg.exitTriggerMode || cfg.triggerMode || 'waitClose';
+        const fallbackExMode = cfg.exitTriggerMode || cfg.triggerMode || 'waitClose';
         el('cfgCostPts').value = cfg.costPts ?? 3;
         el('cfgLots').value = cfg.lots || 1;
         if (Array.isArray(cfg.entryConditions)) {
@@ -886,7 +887,11 @@
             (c.kind === 'maAlign' && c.alignDir === 'auto') ? { ...c, alignDir: isShort ? 'bear' : 'bull' } : c
           );
         }
-        if (Array.isArray(cfg.exitConditions)) exitConditions = JSON.parse(JSON.stringify(cfg.exitConditions));
+        if (Array.isArray(cfg.exitConditions)) {
+          exitConditions = JSON.parse(JSON.stringify(cfg.exitConditions)).map(c =>
+            (TRIGGER_SUPPORTED_EXITS.has(c.kind) && !c.triggerMode) ? { ...c, triggerMode: fallbackExMode } : c
+          );
+        }
         updateSymbolDataNote();
         renderEntryConditions();
         renderExitConditions();
@@ -917,19 +922,19 @@
       }
 
       function describeExitCond(c, tfMode) {
-        const tfKinds = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
-        const prefix = (tfMode === '60m_5m' && tfKinds.has(c.kind)) ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
+        const prefix = (tfMode === '60m_5m' && TRIGGER_SUPPORTED_EXITS.has(c.kind)) ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
+        const tTag = TRIGGER_SUPPORTED_EXITS.has(c.kind) ? `(${c.triggerMode === 'touchPrice' ? '觸' : '收'})` : '';
         if (c.kind === 'longCandleDefense') {
           const mode = c.sizeMode === 'relative' ? 'mult' : (c.sizeMode || 'fixed');
-          if (mode === 'pr') return `${prefix}紅低/長半(近${c.halfLookback || 20}PR${c.halfPr ?? 70})`;
-          if (mode === 'mult') return `${prefix}紅低/長半(近${c.halfLookback || 20}棒${c.halfRelMult ?? 1.8}倍)`;
-          return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}`;
+          if (mode === 'pr') return `${prefix}紅低/長半(近${c.halfLookback || 20}PR${c.halfPr ?? 70})${tTag}`;
+          if (mode === 'mult') return `${prefix}紅低/長半(近${c.halfLookback || 20}棒${c.halfRelMult ?? 1.8}倍)${tTag}`;
+          return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}${tTag}`;
         }
-        if (c.kind === 'breakMa') return `${prefix}破SMA${SMA_PERIODS[c.maIdx]}`;
-        if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
-        if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
-        if (c.kind === 'breakExtremeN') return `${prefix}破前${c.barsN}根極值`;
-        if (c.kind === 'entryBarDefense') return `${prefix}破進場K棒低/高`;
+        if (c.kind === 'breakMa') return `${prefix}破SMA${SMA_PERIODS[c.maIdx]}${tTag}`;
+        if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})${tTag}`;
+        if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}${tTag}`;
+        if (c.kind === 'breakExtremeN') return `${prefix}破前${c.barsN}根極值${tTag}`;
+        if (c.kind === 'entryBarDefense') return `${prefix}破進場K棒低/高${tTag}`;
         if (c.kind === 'stopLoss') return `停損${c.pts}`;
         if (c.kind === 'takeProfit') return `停利${c.pts}`;
         if (c.kind === 'trailingStop') return `移停${c.triggerPts}/${c.distPts}`;
@@ -1026,7 +1031,6 @@
           summaryText: buildFullConfigSummary(cfg),
           tfMode: cfg.tfMode,
           entryTriggerMode: cfg.entryTriggerMode,
-          exitTriggerMode: cfg.exitTriggerMode,
           config: JSON.parse(JSON.stringify(cfg)),
           summary: { ...s },
         });
@@ -1050,10 +1054,18 @@
           const netCls = s.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
           const tfBadge = rec.tfMode === '60m_5m' ? '60K+5K' : rec.tfMode.replace('m', 'K');
           const enMode = rec.entryTriggerMode || rec.triggerMode || 'waitClose';
-          const exMode = rec.exitTriggerMode || rec.triggerMode || 'waitClose';
-          const trigBadge = enMode === exMode
-            ? (enMode === 'touchPrice' ? '觸價' : '收棒')
-            : `進${enMode === 'touchPrice' ? '觸' : '收'}/出${exMode === 'touchPrice' ? '觸' : '收'}`;
+          const trigExits = (rec.config?.exitConditions || []).filter(c => c.enabled !== false && TRIGGER_SUPPORTED_EXITS.has(c.kind));
+          let exLabel = '';
+          if (trigExits.length > 0) {
+            const hasTouch = trigExits.some(c => (c.triggerMode || rec.exitTriggerMode || rec.triggerMode) === 'touchPrice');
+            const hasClose = trigExits.some(c => (c.triggerMode || rec.exitTriggerMode || rec.triggerMode) !== 'touchPrice');
+            exLabel = (hasTouch && hasClose) ? '出混' : (hasTouch ? '出觸' : '出收');
+          } else if (rec.exitTriggerMode) {
+            exLabel = `出${rec.exitTriggerMode === 'touchPrice' ? '觸' : '收'}`;
+          }
+          const trigBadge = exLabel
+            ? `進${enMode === 'touchPrice' ? '觸' : '收'}/${exLabel}`
+            : `進${enMode === 'touchPrice' ? '觸價' : '收棒'}`;
           const srText = s.sharpeRatio !== undefined ? Number(s.sharpeRatio).toFixed(2) : '--';
           tr.innerHTML = `
             <td class="py-2 px-3">
@@ -1594,7 +1606,7 @@
         el('statusBarText').textContent = '參數已變更（尚未更新結果）— 請點右上角「▶ 執行回測」';
         el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
       }
-      ['cfgSymbol', 'cfgTfMode', 'cfgStartYear', 'cfgEndYear', 'cfgSession', 'cfgDirection', 'cfgEntryTriggerMode', 'cfgExitTriggerMode', 'cfgCostPts', 'cfgLots'].forEach(id => {
+      ['cfgSymbol', 'cfgTfMode', 'cfgStartYear', 'cfgEndYear', 'cfgSession', 'cfgDirection', 'cfgEntryTriggerMode', 'cfgCostPts', 'cfgLots'].forEach(id => {
         el(id).addEventListener('change', markConfigDirty);
       });
       ['cfgSymbol', 'cfgTfMode', 'cfgSession'].forEach(id => {

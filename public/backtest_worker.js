@@ -275,6 +275,11 @@ function resolveRelativeBodyThreshold(bars, idx, mode, lookbackN, prVal, multVal
   return 0;
 }
 
+function resolveMaIdx(val, fallback = 0) {
+  const n = (val === undefined || val === null || val === '') ? fallback : Number(val);
+  return Math.max(0, Math.min(4, Number.isFinite(n) ? n : fallback));
+}
+
 function getAlignIndices(preset) {
   if (preset === 'tri123') return [0, 1, 2];       // 5, 10, 20
   if (preset === 'mid234') return [1, 2, 3];       // 10, 20, 60
@@ -291,7 +296,7 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
   switch (cond.kind) {
     case 'maAlign': {
       if (cond.preset === 'pair') {
-        const a = Number(cond.maA) || 0, bIdx = Number(cond.maB) || 2;
+        const a = resolveMaIdx(cond.maA, 0), bIdx = resolveMaIdx(cond.maB, 2);
         const va = smas[a][idx], vb = smas[bIdx][idx];
         if (!Number.isFinite(va) || !Number.isFinite(vb)) return false;
         const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
@@ -311,7 +316,7 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
     }
 
     case 'maSlope': {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const mIdx = resolveMaIdx(cond.maIdx, 0);
       const lb = Math.max(1, Number(cond.lookback) || 1);
       if (idx < lb) return false;
       const cur = smas[mIdx][idx], past = smas[mIdx][idx - lb];
@@ -321,7 +326,7 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
     }
 
     case 'maCross': {
-      const f = Number(cond.fastIdx) || 0, s = Number(cond.slowIdx) || 2;
+      const f = resolveMaIdx(cond.fastIdx, 0), s = resolveMaIdx(cond.slowIdx, 2);
       if (f === s) return false;
       const cf = smas[f][idx], pf = smas[f][idx - 1];
       const cs = smas[s][idx], ps = smas[s][idx - 1];
@@ -331,7 +336,7 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
     }
 
     case 'priceVsMa': {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const mIdx = resolveMaIdx(cond.maIdx, 0);
       const mv = smas[mIdx][idx];
       if (!Number.isFinite(mv)) return false;
       const side = cond.side === 'below' ? 'below' : 'above';
@@ -371,7 +376,7 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
     }
 
     case 'maBiasLimit': {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const mIdx = resolveMaIdx(cond.maIdx, 2);
       const mv = smas[mIdx][idx];
       if (!Number.isFinite(mv) || mv === 0) return false;
       const maxPts = Number(cond.maxPts) || 0;
@@ -393,7 +398,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
   for (let c = 0; c < execConds.length; c++) {
     const cond = execConds[c];
     if (cond.kind === 'maCross') {
-      const f = Number(cond.fastIdx) || 0, s = Number(cond.slowIdx) || 2;
+      const f = resolveMaIdx(cond.fastIdx, 0), s = resolveMaIdx(cond.slowIdx, 2);
       if (f === s) return null;
       const nf = SMA_PERIODS[f], ns = SMA_PERIODS[s];
       const pf = smas[f][i - 1], ps = smas[s][i - 1];
@@ -474,7 +479,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
       };
       if (cond.preset === 'pair') {
         const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
-        if (!applyPairBound(Number(cond.maA) || 0, Number(cond.maB) || 2, wantAbove)) return null;
+        if (!applyPairBound(resolveMaIdx(cond.maA, 0), resolveMaIdx(cond.maB, 2), wantAbove)) return null;
       } else {
         const indices = getAlignIndices(cond.preset);
         const wantBull = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
@@ -483,7 +488,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
         }
       }
     } else if (cond.kind === 'maSlope') {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const mIdx = resolveMaIdx(cond.maIdx, 0);
       const per = SMA_PERIODS[mIdx];
       const lb = Math.max(1, Number(cond.lookback) || 1);
       if (i < lb) return null;
@@ -494,7 +499,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
       if (cond.dir === 'down') reqMaxP = Math.min(reqMaxP, pSlope - 0.01);
       else reqMinP = Math.max(reqMinP, pSlope + 0.01);
     } else if (cond.kind === 'maBiasLimit') {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const mIdx = resolveMaIdx(cond.maIdx, 2);
       const per = SMA_PERIODS[mIdx];
       const maxPts = Number(cond.maxPts) || 0;
       const sp = prevSumCloses(bars, i, per);
@@ -523,7 +528,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
     const cond = execConds[c];
     if (cond.kind === 'maAlign') {
       if (cond.preset === 'pair') {
-        const va = vAtP[Number(cond.maA) || 0], vb = vAtP[Number(cond.maB) || 2];
+        const va = vAtP[resolveMaIdx(cond.maA, 0)], vb = vAtP[resolveMaIdx(cond.maB, 2)];
         if (!Number.isFinite(va) || !Number.isFinite(vb)) return null;
         const wantAbove = cond.alignDir === 'bear' ? false : (cond.alignDir === 'bull' ? true : isLong);
         if (wantAbove ? !(va > vb) : !(va < vb)) return null;
@@ -540,7 +545,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
         }
       }
     } else if (cond.kind === 'maSlope') {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 0));
+      const mIdx = resolveMaIdx(cond.maIdx, 0);
       const lb = Math.max(1, Number(cond.lookback) || 1);
       if (i < lb) return null;
       const cur = vAtP[mIdx], past = smas[mIdx][i - lb];
@@ -548,7 +553,7 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
       const dir = cond.dir === 'down' ? 'down' : 'up';
       if (dir === 'up' ? !(cur > past) : !(cur < past)) return null;
     } else if (cond.kind === 'maBiasLimit') {
-      const mIdx = Math.max(0, Math.min(4, Number(cond.maIdx) || 2));
+      const mIdx = resolveMaIdx(cond.maIdx, 2);
       const mv = vAtP[mIdx];
       if (!Number.isFinite(mv)) return null;
       const maxPts = Number(cond.maxPts) || 0;
@@ -565,7 +570,6 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const pointValue = meta.mult * (cfg.lots || 1);
   const costPts = Number(cfg.costPts) || 0;
   const isEntryTouch = (cfg.entryTriggerMode || cfg.triggerMode) === 'touchPrice';
-  const isExitTouch = (cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
   const isDualMtf = cfg.tfMode === '60m_5m';
   const isDailyExec = cfg.tfMode === '1d';
   const tfMinutesExec = cfg.tfMode === '5m' || cfg.tfMode === '60m_5m' ? 5 : (cfg.tfMode === '15m' ? 15 : (cfg.tfMode === '30m' ? 30 : (cfg.tfMode === '60m' ? 60 : 1440)));
@@ -777,6 +781,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       let exited = false;
       for (let e = 0; e < activeExit.length && !exited; e++) {
         const ec = activeExit[e];
+        const isEcTouch = (ec.triggerMode || cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
         const use60 = isDualMtf && ec.tf === '60m';
         const tfTag = use60 ? '[60K]' : '';
         const tBars = use60 ? bars60 : execBars;
@@ -821,7 +826,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           if (dLvl !== null) {
             const longLbl = isHalf ? '長紅半' : '紅低';
             const shortLbl = isHalf ? '長黑半' : '黑高';
-            if (isExitTouch) {
+            if (isEcTouch) {
               if (pos === 1 && b.low <= dLvl) {
                 closeTrade(i, Math.min(b.open, dLvl), `${tfTag}觸破${longLbl}(${dLvl})`);
                 exited = true;
@@ -851,9 +856,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             }
           }
         } else if (ec.kind === 'breakMa') {
-          const mIdx = Math.max(0, Math.min(4, Number(ec.maIdx) || 2));
+          const mIdx = resolveMaIdx(ec.maIdx, 2);
           const per = SMA_PERIODS[mIdx];
-          if (isExitTouch) {
+          if (isEcTouch) {
             const tIdx = use60 ? (idx60 + 1) : i;
             const sp = prevSumCloses(tBars, tIdx, per);
             if (Number.isFinite(sp)) {
@@ -893,9 +898,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             }
           }
         } else if (ec.kind === 'maCrossExit') {
-          const f = Number(ec.fastIdx) || 0, s = Number(ec.slowIdx) || 2;
+          const f = resolveMaIdx(ec.fastIdx, 0), s = resolveMaIdx(ec.slowIdx, 2);
           if (f !== s) {
-            if (isExitTouch) {
+            if (isEcTouch) {
               const tIdx = use60 ? (idx60 + 1) : i;
               if (tIdx > 0) {
                 const pF = SMA_PERIODS[f], pS = SMA_PERIODS[s];
@@ -952,44 +957,44 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           }
         } else if (ec.kind === 'breakExtremeN') {
           const nBars = Math.max(1, Number(ec.barsN) || 3);
-          const tIdx = use60 ? (isExitTouch ? idx60 + 1 : idx60) : i;
-          if (tIdx >= nBars && (!use60 || isExitTouch || isNewClosed60)) {
+          const tIdx = use60 ? (isEcTouch ? idx60 + 1 : idx60) : i;
+          if (tIdx >= nBars && (!use60 || isEcTouch || isNewClosed60)) {
             if (pos === 1) {
               let minL = Infinity;
               for (let j = tIdx - nBars; j < tIdx; j++) if (tBars[j].low < minL) minL = tBars[j].low;
-              if (isExitTouch && b.low <= minL) {
+              if (isEcTouch && b.low <= minL) {
                 closeTrade(i, Math.min(b.open, minL), `${tfTag}觸破前${nBars}低`);
                 exited = true;
-              } else if (!isExitTouch && use60 && bars60[idx60].close < minL) {
+              } else if (!isEcTouch && use60 && bars60[idx60].close < minL) {
                 closeTrade(i, b.open, `${tfTag}收破前${nBars}低`);
                 exited = true;
-              } else if (!isExitTouch && !use60 && i < n - 1 && b.close < minL) {
+              } else if (!isEcTouch && !use60 && i < n - 1 && b.close < minL) {
                 closeTrade(i + 1, execBars[i + 1].open, `收破前${nBars}低`);
                 exited = true;
               }
             } else {
               let maxH = -Infinity;
               for (let j = tIdx - nBars; j < tIdx; j++) if (tBars[j].high > maxH) maxH = tBars[j].high;
-              if (isExitTouch && b.high >= maxH) {
+              if (isEcTouch && b.high >= maxH) {
                 closeTrade(i, Math.max(b.open, maxH), `${tfTag}觸過前${nBars}高`);
                 exited = true;
-              } else if (!isExitTouch && use60 && bars60[idx60].close > maxH) {
+              } else if (!isEcTouch && use60 && bars60[idx60].close > maxH) {
                 closeTrade(i, b.open, `${tfTag}收過前${nBars}高`);
                 exited = true;
-              } else if (!isExitTouch && !use60 && i < n - 1 && b.close > maxH) {
+              } else if (!isEcTouch && !use60 && i < n - 1 && b.close > maxH) {
                 closeTrade(i + 1, execBars[i + 1].open, `收過前${nBars}高`);
                 exited = true;
               }
             }
           }
         } else if (ec.kind === 'maSlopeExit') {
-          const mIdx = Math.max(0, Math.min(4, Number(ec.maIdx) || 0));
+          const mIdx = resolveMaIdx(ec.maIdx, 0);
           const per = SMA_PERIODS[mIdx];
           const dir = ec.dir === 'up' ? 'up' : 'down';
           const lb = Math.max(1, Number(ec.lookback) || 1);
-          const tIdx = use60 ? (isExitTouch ? idx60 + 1 : idx60) : i;
+          const tIdx = use60 ? (isEcTouch ? idx60 + 1 : idx60) : i;
           if (tIdx >= lb) {
-            if (isExitTouch) {
+            if (isEcTouch) {
               const past = tSmas[mIdx][tIdx - lb];
               const sp = prevSumCloses(tBars, tIdx, per);
               if (Number.isFinite(past) && Number.isFinite(sp)) {
@@ -1034,7 +1039,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           if (use60) {
             if (entry60Bar) {
               const lvl60 = pos === 1 ? entry60Bar.low : entry60Bar.high;
-              if (isExitTouch) {
+              if (isEcTouch) {
                 if (pos === 1 && b.low <= lvl60) {
                   closeTrade(i, Math.min(b.open, lvl60), `${tfTag}觸破進場K低(${lvl60})`);
                   exited = true;
@@ -1056,7 +1061,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           } else if (entryIdx >= 0 && i > entryIdx) {
             const eb = execBars[entryIdx];
             const lvl = pos === 1 ? eb.low : eb.high;
-            if (isExitTouch) {
+            if (isEcTouch) {
               if (pos === 1 && b.low <= lvl) {
                 closeTrade(i, Math.min(b.open, lvl), `觸破進場K低(${lvl})`);
                 exited = true;
