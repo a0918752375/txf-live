@@ -364,16 +364,9 @@
       let savedRecords = [];
       let nextCondId = 1;
 
-      // Dynamic condition lists (all unchecked by default so user picks what they want)
-      let entryConditions = [
-        { id: nextCondId++, kind: 'maAlign', enabled: false, tf: 'exec', preset: 'tri123', alignDir: 'bull', maA: 0, maB: 2 },
-      ];
-      let exitConditions = [
-        { id: nextCondId++, kind: 'longCandleDefense', enabled: false, minBodyPts: 35, trailOnly: true },
-        { id: nextCondId++, kind: 'breakMa', enabled: false, maIdx: 2 },
-        { id: nextCondId++, kind: 'stopLoss', enabled: false, pts: 80 },
-        { id: nextCondId++, kind: 'monthlySettle', enabled: false },
-      ];
+      // Dynamic condition lists (start completely empty so user adds only what they want)
+      let entryConditions = [];
+      let exitConditions = [];
 
       const chartView = {
         rightOffset: 0,
@@ -441,7 +434,7 @@
         el('entryCountBadge').textContent = `${activeCnt} / ${entryConditions.length} 項啟用`;
 
         if (!entryConditions.length) {
-          listEl.innerHTML = '<div class="text-[11px] text-amber-300/90 py-3 text-center border border-dashed border-slate-700 rounded">目前沒有進場條件，請點擊下方按鈕新增條件</div>';
+          listEl.innerHTML = '<div class="text-[11px] text-slate-400 py-2.5 text-center border border-dashed border-slate-700 rounded">尚未新增進場條件，請點擊下方按鈕新增</div>';
           return;
         }
 
@@ -595,7 +588,7 @@
         }
 
         if (!exitConditions.length) {
-          listEl.innerHTML = '<div class="text-[11px] text-slate-400 py-2 text-center border border-dashed border-slate-700 rounded">無出場條件（只會期末平倉），請從下方新增</div>';
+          listEl.innerHTML = '<div class="text-[11px] text-slate-400 py-2.5 text-center border border-dashed border-slate-700 rounded">尚未新增出場條件，請點擊下方按鈕新增</div>';
           return;
         }
 
@@ -1418,6 +1411,7 @@
         btn.addEventListener('click', () => {
           entryConditions.push(createDefaultEntryCond(btn.dataset.kind));
           renderEntryConditions();
+          renderExitConditions();
         });
       });
       document.querySelectorAll('.add-exit-btn').forEach(btn => {
@@ -1538,7 +1532,7 @@
       renderEntryConditions();
       renderExitConditions();
       el('btnAddRecord').disabled = true;
-      el('statusBarText').textContent = '請勾選左側「② 進場條件」與「③ 出場條件」，再點擊右上角「▶ 執行回測」';
+      el('statusBarText').textContent = '請從左側新增「② 進場條件」與「③ 出場條件」，再點擊右上角「▶ 執行回測」';
       el('statusBarText').className = 'text-[11px] text-slate-300 tabular';
     })();
   </script>
