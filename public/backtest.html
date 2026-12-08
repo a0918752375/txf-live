@@ -1312,13 +1312,28 @@
           ctx.globalAlpha = 1;
         }
 
-        const drawPill = (cx, cy, text, bgColor, borderColor, textColor) => {
+        const drawAnchoredPill = (anchorX, anchorY, targetX, targetY, align, text, bgColor, borderColor, textColor) => {
           ctx.save();
           ctx.font = 'bold 10.5px "JetBrains Mono", "Noto Sans TC", sans-serif';
           const tw = ctx.measureText(text).width;
           const bw = tw + 10, bh = 17;
-          const bx = Math.max(padL + 2, Math.min(w - padR - bw - 2, cx - bw / 2));
-          const by = Math.max(padT + 2, Math.min(padT + ch - bh - 2, cy - bh / 2));
+          let bx = align === 'left' ? targetX : (align === 'right' ? targetX - bw : targetX - bw / 2);
+          if (align === 'right' && bx < padL + 2) bx = Math.min(w - padR - bw - 2, anchorX + 14);
+          else if (align === 'left' && bx + bw > w - padR - 2) bx = Math.max(padL + 2, anchorX - 14 - bw);
+          bx = Math.max(padL + 2, Math.min(w - padR - bw - 2, bx));
+          const by = Math.max(padT + 2, Math.min(padT + ch - bh - 2, targetY - bh / 2));
+
+          const edgeX = Math.max(bx, Math.min(bx + bw, anchorX));
+          const edgeY = Math.max(by, Math.min(by + bh, anchorY));
+          ctx.strokeStyle = borderColor;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(anchorX, anchorY);
+          ctx.lineTo(edgeX, edgeY);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
           ctx.fillStyle = bgColor;
           ctx.strokeStyle = borderColor;
           ctx.lineWidth = 1;
@@ -1331,6 +1346,18 @@
           ctx.textBaseline = 'middle';
           ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
           ctx.restore();
+        };
+
+        const localPriceBand = (centerLocal) => {
+          let lo = Infinity, hi = -Infinity;
+          for (let k = Math.max(startIdx, centerLocal - 1); k <= Math.min(endIdx - 1, centerLocal + 1); k++) {
+            const kb = bars[k];
+            if (kb) {
+              if (kb.low < lo) lo = kb.low;
+              if (kb.high > hi) hi = kb.high;
+            }
+          }
+          return { lo, hi };
         };
 
         for (let tIdx = 0; tIdx < trades.length; tIdx++) {
@@ -1376,8 +1403,14 @@
             else { ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - sz, y1 - 4 - sz * 1.4); ctx.lineTo(x1 + sz, y1 - 4 - sz * 1.4); }
             ctx.closePath(); ctx.fill();
             if (isFoc) {
-              const lblY = tr.side === '多' ? y1 + 26 : y1 - 24;
-              drawPill(x1, lblY, `進 ${tr.side} ${tr.entryPrice.toLocaleString()}`, 'rgba(15, 23, 42, 0.92)', '#f59e0b', '#fde68a');
+              const bandE = localPriceBand(eLocal);
+              const wantBelow = tr.side === '多';
+              let lblY = wantBelow
+                ? Math.max(y1 + 26, Number.isFinite(bandE.lo) ? yAt(bandE.lo) + 18 : y1 + 26)
+                : Math.min(y1 - 26, Number.isFinite(bandE.hi) ? yAt(bandE.hi) - 18 : y1 - 26);
+              if (wantBelow && lblY > padT + ch - 14 && Number.isFinite(bandE.hi)) lblY = yAt(bandE.hi) - 18;
+              else if (!wantBelow && lblY < padT + 14 && Number.isFinite(bandE.lo)) lblY = yAt(bandE.lo) + 18;
+              drawAnchoredPill(x1, y1, x1 - 14, lblY, 'right', `進 ${tr.side} ${tr.entryPrice.toLocaleString()}`, 'rgba(15, 23, 42, 0.92)', '#f59e0b', '#fde68a');
             }
           }
           if (xLocal >= startIdx && xLocal < endIdx) {
@@ -1385,9 +1418,14 @@
             ctx.beginPath(); ctx.arc(x2, y2, isFoc ? 5 : 2.5, 0, Math.PI * 2); ctx.fill();
             if (isFoc) {
               const signStr = `${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
-              const sameCandle = Math.abs(x2 - x1) < 60 && Math.abs(y2 - y1) < 30;
-              const lblY = sameCandle ? (tr.side === '多' ? y2 - 22 : y2 + 24) : (y2 - 20);
-              drawPill(x2, lblY, `出 ${signStr} (${tr.exitPrice.toLocaleString()})`, 'rgba(15, 23, 42, 0.92)', isWin ? '#fb7185' : '#34d399', isWin ? '#fda4af' : '#6ee7b7');
+              const bandX = localPriceBand(xLocal);
+              const wantAbove = tr.side === '多';
+              let lblY = wantAbove
+                ? Math.min(y2 - 26, Number.isFinite(bandX.hi) ? yAt(bandX.hi) - 18 : y2 - 26)
+                : Math.max(y2 + 26, Number.isFinite(bandX.lo) ? yAt(bandX.lo) + 18 : y2 + 26);
+              if (wantAbove && lblY < padT + 14 && Number.isFinite(bandX.lo)) lblY = yAt(bandX.lo) + 18;
+              else if (!wantAbove && lblY > padT + ch - 14 && Number.isFinite(bandX.hi)) lblY = yAt(bandX.hi) - 18;
+              drawAnchoredPill(x2, y2, x2 + 14, lblY, 'left', `出 ${signStr} (${tr.exitPrice.toLocaleString()})`, 'rgba(15, 23, 42, 0.92)', isWin ? '#fb7185' : '#34d399', isWin ? '#fda4af' : '#6ee7b7');
             }
           }
         }
