@@ -507,12 +507,14 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const activeExit = (cfg.exitConditions || []).filter(c => c.enabled !== false);
   const longCandleExitCond = activeExit.find(c => c.kind === 'longCandleDefense' && !(isDualMtf && c.tf === '60m'));
   const useLongCandleExit = !!longCandleExitCond;
-  const longCandleBodyPts = Math.max(5, Number(longCandleExitCond?.minBodyPts) || 35);
+  const longCandleBodyPts = Math.max(0.01, Number(longCandleExitCond?.minBodyPts ?? 35));
+  const longCandleHalfPts = Math.max(0, Number(longCandleExitCond?.halfBodyPts ?? 0));
   const trailDefenseOnly = longCandleExitCond?.trailOnly !== false;
 
   const longCandleExit60Cond = isDualMtf ? activeExit.find(c => c.kind === 'longCandleDefense' && c.tf === '60m') : null;
   const useLongCandle60Exit = !!longCandleExit60Cond;
-  const longCandle60BodyPts = Math.max(5, Number(longCandleExit60Cond?.minBodyPts) || 35);
+  const longCandle60BodyPts = Math.max(0.01, Number(longCandleExit60Cond?.minBodyPts ?? 35));
+  const longCandle60HalfPts = Math.max(0, Number(longCandleExit60Cond?.halfBodyPts ?? 0));
   const trailDefense60Only = longCandleExit60Cond?.trailOnly !== false;
 
   // Map each 5m exec bar -> index of LAST CLOSED 60m bar strictly before current 60m bucket,
@@ -539,7 +541,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let bestFavorable = 0;
   let tradeMddPts = 0;
   let defenseLvl = null;
+  let defenseIsHalf = false;
   let defenseLvl60 = null;
+  let defense60IsHalf = false;
   let defenseHistory = [];
   let activeSettle = null;
   let pendingEnter = false;
@@ -601,37 +605,45 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseLvl60 = null; defenseHistory = []; activeSettle = null;
+    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
+  }
+
+  function computeCandleDefenseCandidate(bar, minPts, halfPts) {
+    const body = bar.close - bar.open;
+    const absBody = pos === 1 ? body : -body;
+    if (absBody <= 0) return null;
+    const isHalf = halfPts > 0 && absBody >= halfPts;
+    if (!isHalf && absBody < minPts) return null;
+    const lvl = isHalf
+      ? Math.round(((bar.high + bar.low) / 2) * 100) / 100
+      : (pos === 1 ? bar.low : bar.high);
+    return { lvl, isHalf };
   }
 
   function maybeUpdateDefense60FromBar(idx60) {
     if (!useLongCandle60Exit || !bars60 || idx60 < 0 || idx60 >= bars60.length) return;
     const b60 = bars60[idx60];
     if (b60.ts < entry60BucketTs) return;
-    const body = b60.close - b60.open;
-    if (pos === 1 && body >= longCandle60BodyPts) {
-      defenseLvl60 = trailDefense60Only && defenseLvl60 !== null ? Math.max(defenseLvl60, b60.low) : b60.low;
-    } else if (pos === -1 && -body >= longCandle60BodyPts) {
-      defenseLvl60 = trailDefense60Only && defenseLvl60 !== null ? Math.min(defenseLvl60, b60.high) : b60.high;
+    const cand = computeCandleDefenseCandidate(b60, longCandle60BodyPts, longCandle60HalfPts);
+    if (!cand) return;
+    const shouldReplace = !trailDefense60Only || defenseLvl60 === null
+      || (pos === 1 ? cand.lvl > defenseLvl60 : cand.lvl < defenseLvl60);
+    if (shouldReplace) {
+      defenseLvl60 = cand.lvl;
+      defense60IsHalf = cand.isHalf;
     }
   }
 
   function maybeUpdateDefenseFromBar(barIdx) {
     if (!useLongCandleExit || barIdx < 0 || barIdx >= n) return;
-    const b = execBars[barIdx];
-    const body = b.close - b.open;
-    if (pos === 1 && body >= longCandleBodyPts) {
-      const nextLvl = trailDefenseOnly && defenseLvl !== null ? Math.max(defenseLvl, b.low) : b.low;
-      if (nextLvl !== defenseLvl) {
-        defenseLvl = nextLvl;
-        defenseHistory.push({ idx: barIdx, lvl: defenseLvl });
-      }
-    } else if (pos === -1 && -body >= longCandleBodyPts) {
-      const nextLvl = trailDefenseOnly && defenseLvl !== null ? Math.min(defenseLvl, b.high) : b.high;
-      if (nextLvl !== defenseLvl) {
-        defenseLvl = nextLvl;
-        defenseHistory.push({ idx: barIdx, lvl: defenseLvl });
-      }
+    const cand = computeCandleDefenseCandidate(execBars[barIdx], longCandleBodyPts, longCandleHalfPts);
+    if (!cand) return;
+    const shouldReplace = !trailDefenseOnly || defenseLvl === null
+      || (pos === 1 ? cand.lvl > defenseLvl : cand.lvl < defenseLvl);
+    if (shouldReplace && (cand.lvl !== defenseLvl || cand.isHalf !== defenseIsHalf)) {
+      defenseLvl = cand.lvl;
+      defenseIsHalf = cand.isHalf;
+      defenseHistory.push({ idx: barIdx, lvl: defenseLvl });
     }
   }
 
@@ -655,7 +667,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       bestFavorable = b.open;
       tradeMddPts = 0;
       defenseLvl = null;
+      defenseIsHalf = false;
       defenseLvl60 = null;
+      defense60IsHalf = false;
       defenseHistory = [];
       activeSettle = resolveContractSettlement(b, isDailyExec);
       if (pendingSignalBarIdx >= 0) maybeUpdateDefenseFromBar(pendingSignalBarIdx);
@@ -714,32 +728,35 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           }
         } else if (ec.kind === 'longCandleDefense') {
           const dLvl = use60 ? defenseLvl60 : defenseLvl;
+          const isHalf = use60 ? defense60IsHalf : defenseIsHalf;
           if (dLvl !== null) {
+            const longLbl = isHalf ? '長紅半' : '紅低';
+            const shortLbl = isHalf ? '長黑半' : '黑高';
             if (isExitTouch) {
               if (pos === 1 && b.low <= dLvl) {
-                closeTrade(i, Math.min(b.open, dLvl), `${tfTag}觸破長紅低(${dLvl})`);
+                closeTrade(i, Math.min(b.open, dLvl), `${tfTag}觸破${longLbl}(${dLvl})`);
                 exited = true;
               } else if (pos === -1 && b.high >= dLvl) {
-                closeTrade(i, Math.max(b.open, dLvl), `${tfTag}觸過長黑高(${dLvl})`);
+                closeTrade(i, Math.max(b.open, dLvl), `${tfTag}觸過${shortLbl}(${dLvl})`);
                 exited = true;
               }
             } else if (use60) {
               if (isNewClosed60) {
                 const cb = bars60[idx60];
                 if (pos === 1 && cb.close < dLvl) {
-                  closeTrade(i, b.open, `${tfTag}收破長紅低(${dLvl})`);
+                  closeTrade(i, b.open, `${tfTag}收破${longLbl}(${dLvl})`);
                   exited = true;
                 } else if (pos === -1 && cb.close > dLvl) {
-                  closeTrade(i, b.open, `${tfTag}收過長黑高(${dLvl})`);
+                  closeTrade(i, b.open, `${tfTag}收過${shortLbl}(${dLvl})`);
                   exited = true;
                 }
               }
             } else if (i < n - 1) {
               if (pos === 1 && b.close < dLvl) {
-                closeTrade(i + 1, execBars[i + 1].open, `收破長紅低(${dLvl})`);
+                closeTrade(i + 1, execBars[i + 1].open, `收破${longLbl}(${dLvl})`);
                 exited = true;
               } else if (pos === -1 && b.close > dLvl) {
-                closeTrade(i + 1, execBars[i + 1].open, `收過長黑高(${dLvl})`);
+                closeTrade(i + 1, execBars[i + 1].open, `收過${shortLbl}(${dLvl})`);
                 exited = true;
               }
             }
@@ -1017,7 +1034,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             bestFavorable = fillP;
             tradeMddPts = 0;
             defenseLvl = null;
+            defenseIsHalf = false;
             defenseLvl60 = null;
+            defense60IsHalf = false;
             defenseHistory = [];
             activeSettle = resolveContractSettlement(b, isDailyExec);
             maybeUpdateDefenseFromBar(i);

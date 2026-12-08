@@ -469,7 +469,7 @@
         const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
-          case 'longCandleDefense': return { ...base, minBodyPts: 35, trailOnly: true };
+          case 'longCandleDefense': return { ...base, minBodyPts: 10, halfBodyPts: 80, trailOnly: true };
           case 'breakMa': return { ...base, maIdx: 2 };
           case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1 };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2 };
@@ -659,17 +659,25 @@
           let bodyHtml = '';
           if (c.kind === 'longCandleDefense') {
             bodyHtml = `
-              <div class="space-y-1">
+              <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-bold text-amber-300">🛡️ 長紅低／長黑高</span>
-                  <span class="text-[10.5px] text-slate-400 flex items-center gap-1">實體≥
-                    <input data-field="minBodyPts" type="number" min="5" max="500" step="5" value="${c.minBodyPts || 35}" class="ctl-input !w-14 !py-0.5 text-center tabular" />點
-                  </span>
+                  <span class="text-[11px] font-bold text-amber-300">🛡️ 紅黑K低/半防守</span>
+                  <span class="text-[10px] text-slate-400">(多守紅 / 空守黑)</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300 pl-0.5">
+                  <span>普通：實體≥</span>
+                  <input data-field="minBodyPts" type="number" min="0" max="500" step="1" value="${c.minBodyPts ?? 10}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  <span class="text-slate-400">點→守低/高</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-300 pl-0.5" title="高低一半 = (最高價 + 最低價) ÷ 2；設 0 表示停用">
+                  <span class="text-rose-300">超長：實體≥</span>
+                  <input data-field="halfBodyPts" type="number" min="0" max="1000" step="5" value="${c.halfBodyPts ?? 0}" class="ctl-input !w-14 !py-0.5 text-center tabular" />
+                  <span class="text-slate-400">點→守一半(0=關)</span>
                 </div>
                 <div class="pl-0.5">
                   <select data-field="trailOnly" class="ctl-select !py-0.5 text-[11px]">
                     <option value="true" ${c.trailOnly !== false ? 'selected' : ''}>防守線只進不退（墊高/壓低）</option>
-                    <option value="false" ${c.trailOnly === false ? 'selected' : ''}>跟隨最新一根長紅/長黑</option>
+                    <option value="false" ${c.trailOnly === false ? 'selected' : ''}>跟隨最新一根符合K棒</option>
                   </select>
                 </div>
               </div>`;
@@ -884,7 +892,7 @@
       function describeExitCond(c, tfMode) {
         const tfKinds = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
         const prefix = (tfMode === '60m_5m' && tfKinds.has(c.kind)) ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
-        if (c.kind === 'longCandleDefense') return `${prefix}長紅低/黑高(≥${c.minBodyPts})`;
+        if (c.kind === 'longCandleDefense') return `${prefix}紅低(≥${c.minBodyPts ?? 10})${(c.halfBodyPts || 0) > 0 ? `/半(≥${c.halfBodyPts})` : ''}`;
         if (c.kind === 'breakMa') return `${prefix}破SMA${SMA_PERIODS[c.maIdx]}`;
         if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
         if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
