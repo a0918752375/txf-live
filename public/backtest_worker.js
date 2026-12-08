@@ -230,6 +230,14 @@ function computePrefixAbsBodies(bars) {
   return pref;
 }
 
+function computeAbsBodies(bars) {
+  const arr = new Float64Array(bars.length);
+  for (let i = 0; i < bars.length; i++) {
+    arr[i] = Math.abs(bars[i].close - bars[i].open);
+  }
+  return arr;
+}
+
 function avgPrevBody(bars, idx, lookbackN) {
   const N = Math.max(1, Number(lookbackN) || 20);
   if (idx < 3) return NaN;
@@ -237,6 +245,34 @@ function avgPrevBody(bars, idx, lookbackN) {
   const start = Math.max(0, idx - N);
   const cnt = idx - start;
   return cnt > 0 ? (pref[idx] - pref[start]) / cnt : NaN;
+}
+
+function prevBodyQuantile(bars, idx, lookbackN, pr) {
+  const N = Math.max(1, Number(lookbackN) || 20);
+  const pct = Number(pr) || 0;
+  if (idx < 3 || pct <= 0) return NaN;
+  const bodies = bars._absBodies || (bars._absBodies = computeAbsBodies(bars));
+  const start = Math.max(0, idx - N);
+  const cnt = idx - start;
+  if (cnt < 3) return NaN;
+  const win = bodies.slice(start, idx);
+  win.sort();
+  const k = Math.min(cnt - 1, Math.max(0, Math.ceil((Math.min(100, pct) / 100) * cnt) - 1));
+  return win[k];
+}
+
+function resolveRelativeBodyThreshold(bars, idx, mode, lookbackN, prVal, multVal) {
+  if (mode === 'pr') {
+    const pct = Number(prVal) || 0;
+    return pct > 0 ? prevBodyQuantile(bars, idx, lookbackN, pct) : 0;
+  }
+  if (mode === 'mult') {
+    const mult = Number(multVal) || 0;
+    if (mult <= 0) return 0;
+    const avgB = avgPrevBody(bars, idx, lookbackN);
+    return Number.isFinite(avgB) ? avgB * mult : NaN;
+  }
+  return 0;
 }
 
 function getAlignIndices(preset) {
@@ -310,9 +346,11 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
       if (cond.color === 'black' && !(body < 0)) return false;
       if (cond.minBodyPts > 0 && absBody < Number(cond.minBodyPts)) return false;
       if (cond.minBodyPct > 0 && (absBody / range) * 100 < Number(cond.minBodyPct)) return false;
-      if (cond.relMult > 0) {
-        const avgB = avgPrevBody(bars, idx, cond.relLookback || 20);
-        if (!Number.isFinite(avgB) || absBody < avgB * Number(cond.relMult)) return false;
+      const relMode = cond.relMode || ((cond.relMult || 0) > 0 && !(cond.relPr > 0) ? 'mult' : 'pr');
+      const hasRel = relMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
+      if (hasRel) {
+        const th = resolveRelativeBodyThreshold(bars, idx, relMode, cond.relLookback || 20, cond.relPr, cond.relMult);
+        if (!Number.isFinite(th) || absBody < Math.max(0.01, th)) return false;
       }
       return true;
     }
@@ -393,10 +431,12 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
       else reqMinP = Math.max(reqMinP, lvl);
     } else if (cond.kind === 'candlePattern') {
       let reqPts = Math.max(0.01, Number(cond.minBodyPts) || 0);
-      if (cond.relMult > 0) {
-        const avgB = avgPrevBody(bars, i, cond.relLookback || 20);
-        if (!Number.isFinite(avgB)) return null;
-        reqPts = Math.max(reqPts, avgB * Number(cond.relMult));
+      const relMode = cond.relMode || ((cond.relMult || 0) > 0 && !(cond.relPr > 0) ? 'mult' : 'pr');
+      const hasRel = relMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
+      if (hasRel) {
+        const th = resolveRelativeBodyThreshold(bars, i, relMode, cond.relLookback || 20, cond.relPr, cond.relMult);
+        if (!Number.isFinite(th)) return null;
+        reqPts = Math.max(reqPts, th);
       }
       if (cond.color === 'red') reqMinP = Math.max(reqMinP, b.open + reqPts);
       else if (cond.color === 'black') reqMaxP = Math.min(reqMaxP, b.open - reqPts);
@@ -536,7 +576,11 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const condsExec = isDualMtf ? activeEntry.filter(c => c.tf !== '60m') : activeEntry;
 
   execBars._prefBody = computePrefixAbsBodies(execBars);
-  if (bars60) bars60._prefBody = computePrefixAbsBodies(bars60);
+  execBars._absBodies = computeAbsBodies(execBars);
+  if (bars60) {
+    bars60._prefBody = computePrefixAbsBodies(bars60);
+    bars60._absBodies = computeAbsBodies(bars60);
+  }
 
   const activeExit = (cfg.exitConditions || []).filter(c => c.enabled !== false);
   const longCandleExitCond = activeExit.find(c => c.kind === 'longCandleDefense' && !(isDualMtf && c.tf === '60m'));
@@ -645,15 +689,17 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     const absBody = pos === 1 ? body : -body;
     if (absBody <= 0) return null;
 
+    const mode = cond.sizeMode === 'relative' ? 'mult' : (cond.sizeMode || 'fixed');
     let isHalf = false;
-    const minPts = Math.max(0.01, Number(cond.minBodyPts ?? 35));
-    if (cond.sizeMode === 'relative') {
-      const mult = Number(cond.halfRelMult) || 0;
-      if (mult > 0) {
-        const avgB = avgPrevBody(bars, barIdx, cond.halfLookback || 20);
-        if (Number.isFinite(avgB) && absBody >= avgB * mult) isHalf = true;
+    let minPts = 0.01;
+    if (mode === 'pr' || mode === 'mult') {
+      const th = resolveRelativeBodyThreshold(bars, barIdx, mode, cond.halfLookback || 20, cond.halfPr ?? 70, cond.halfRelMult);
+      const hasHalfCfg = mode === 'pr' ? (cond.halfPr ?? 70) > 0 : (cond.halfRelMult || 0) > 0;
+      if (hasHalfCfg && Number.isFinite(th) && absBody >= Math.max(0.01, th)) {
+        isHalf = true;
       }
     } else {
+      minPts = Math.max(0.01, Number(cond.minBodyPts ?? 35));
       const halfPts = Math.max(0, Number(cond.halfBodyPts ?? 0));
       if (halfPts > 0 && absBody >= halfPts) isHalf = true;
     }
