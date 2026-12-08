@@ -454,7 +454,7 @@
           case 'maSlope': return { ...base, maIdx: 2, dir: isLong ? 'up' : 'down', lookback: 1 };
           case 'maCross': return { ...base, fastIdx: 0, dir: isLong ? 'up' : 'down', slowIdx: 2 };
           case 'priceVsMa': return { ...base, side: isLong ? 'above' : 'below', maIdx: 0 };
-          case 'candlePattern': return { ...base, color: isLong ? 'red' : 'black', relMode: 'pr', relLookback: 20, relPr: 0, relMult: 0, minBodyPct: 0 };
+          case 'candlePattern': return { ...base, color: isLong ? 'red' : 'black', relMode: 'pr', relLookback: 20, relPr: 50, relMult: 0, minBodyPct: 50 };
           case 'breakoutN': return { ...base, dir: isLong ? 'breakHigh' : 'breakLow', barsN: 5 };
           case 'maBiasLimit': return { ...base, maIdx: 2, maxPts: 150 };
           default: return base;
@@ -566,8 +566,8 @@
                     <option value="red" ${c.color === 'red' ? 'selected' : ''}>必須紅K</option>
                     <option value="black" ${c.color === 'black' ? 'selected' : ''}>必須黑K</option>
                   </select>
-                  <span class="text-[10.5px] text-slate-400 flex items-center gap-1">佔比≥
-                    <input data-field="minBodyPct" type="number" min="0" max="100" step="5" value="${c.minBodyPct || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />%
+                  <span class="text-[10.5px] text-slate-400 flex items-center gap-1" title="設為 0 表示不限">佔比≥
+                    <input data-field="minBodyPct" type="number" min="0" max="100" step="5" value="${c.minBodyPct ?? 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />%
                   </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-400">
@@ -580,7 +580,7 @@
                     <option value="mult" ${relMode === 'mult' ? 'selected' : ''}>均值倍數 ≥</option>
                   </select>
                   ${isPrMode ? `
-                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：50 代表 PR50；從 0 按上調鍵會直接跳至 50 再每次 ±5；0=不限" />
+                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr ?? 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：50 代表 PR50；從 0 按上調鍵會直接跳至 50 再每次 ±5；0=不限" />
                     <span>(0=不限)</span>
                   ` : `
                     <input data-field="relMult" type="number" min="0" max="10" step="0.1" value="${c.relMult || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
@@ -825,14 +825,15 @@
       // Event delegation for condition lists (edit fields, toggle, delete)
       function bindConditionListDelegation(listEl, getList, renderFn) {
         listEl.addEventListener('input', (e) => {
-          if (e.target.dataset.field !== 'relPr') return;
+          const field = e.target.dataset.field;
+          if (!['relPr', 'minBodyPct', 'halfPr'].includes(field)) return;
           const card = e.target.closest('.cond-card');
           if (!card) return;
           const item = getList()[Number(card.dataset.idx)];
           if (!item) return;
-          if (!e.inputType && (Number(item.relPr) || 0) === 0 && Number(e.target.value) === 5) {
+          if (!e.inputType && (Number(item[field]) || 0) === 0 && Number(e.target.value) === 5) {
             e.target.value = '50';
-            item.relPr = 50;
+            item[field] = 50;
           }
         });
         listEl.addEventListener('change', (e) => {
