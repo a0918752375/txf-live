@@ -265,12 +265,15 @@
               </span>
               <span id="klineHoverInfo" class="text-slate-400 tabular">滾輪縮放、拖曳平移</span>
             </div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button id="btnToggleFocusOnly" type="button" class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-semibold" title="切換只看目前這筆 / 全部交易標記">僅看本筆</button>
+              <button id="btnToggleSmas" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px]" title="顯示或隱藏均線">均線: 開</button>
               <button id="btnPrevTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">◀ 上一筆</button>
               <span id="lblFocusTrade" class="text-[10px] text-amber-200 tabular px-1">--</span>
               <button id="btnNextTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">下一筆 ▶</button>
             </div>
           </div>
+          <div id="focusTradeSummaryBar" class="hidden px-3 py-1 bg-[#0d1423] border-b border-[#1f2c42] text-[10.5px] text-slate-300 tabular flex flex-wrap items-center justify-between gap-2 shrink-0"></div>
           <div class="relative flex-1 min-h-0">
             <canvas id="klineCanvas" class="w-full h-full block cursor-crosshair"></canvas>
           </div>
@@ -373,11 +376,13 @@
 
       const chartView = {
         rightOffset: 0,
-        visibleCount: 140,
+        visibleCount: 100,
         hoverIdx: null,
         dragging: false,
         dragStartX: 0,
         dragStartOffset: 0,
+        focusOnly: true,
+        showSmas: true,
       };
 
       const el = (id) => document.getElementById(id);
@@ -1062,6 +1067,19 @@
         const xAt = (idx) => padL + (idx - startIdx + 0.5) * stepX;
         const yAt = (price) => padT + (1 - (price - lo) / (hi - lo)) * ch;
 
+        // Subtle holding-period background band for the currently focused trade
+        const focTr = (focusedTradeIdx >= 0 && trades[focusedTradeIdx]) ? trades[focusedTradeIdx] : null;
+        if (focTr) {
+          const fe = focTr.entryIdx - offset;
+          const fx = focTr.exitIdx - offset;
+          if (fx >= startIdx && fe < endIdx) {
+            const xStart = Math.max(padL, xAt(Math.max(startIdx, fe)) - stepX * 0.45);
+            const xEnd = Math.min(w - padR, xAt(Math.min(endIdx - 1, fx)) + stepX * 0.45);
+            ctx.fillStyle = focTr.netPts >= 0 ? 'rgba(251, 113, 133, 0.08)' : 'rgba(52, 211, 153, 0.08)';
+            ctx.fillRect(xStart, padT, Math.max(4, xEnd - xStart), ch);
+          }
+        }
+
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)'; ctx.lineWidth = 1; ctx.font = '10px "JetBrains Mono", monospace';
         for (let g = 0; g <= 4; g++) {
           const gy = padT + (g / 4) * ch;
@@ -1080,33 +1098,59 @@
           ctx.fillRect(x - barW / 2, Math.min(yO, yC), barW, Math.max(1.5, Math.abs(yC - yO)));
         }
 
-        for (let m = 4; m >= 0; m--) {
-          ctx.beginPath();
-          ctx.strokeStyle = SMA_COLORS[m];
-          ctx.lineWidth = m >= 3 ? 1.6 : 1.3;
-          let started = false;
-          for (let i = startIdx; i < endIdx; i++) {
-            const mv = smas[m][i];
-            if (!Number.isFinite(mv)) { started = false; continue; }
-            const x = xAt(i), y = yAt(mv);
-            if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+        if (chartView.showSmas) {
+          for (let m = 4; m >= 0; m--) {
+            ctx.beginPath();
+            ctx.strokeStyle = SMA_COLORS[m];
+            ctx.globalAlpha = chartView.focusOnly ? 0.78 : 0.9;
+            ctx.lineWidth = m >= 3 ? 1.5 : 1.2;
+            let started = false;
+            for (let i = startIdx; i < endIdx; i++) {
+              const mv = smas[m][i];
+              if (!Number.isFinite(mv)) { started = false; continue; }
+              const x = xAt(i), y = yAt(mv);
+              if (!started) { ctx.moveTo(x, y); started = true; } else { ctx.lineTo(x, y); }
+            }
+            ctx.stroke();
           }
-          ctx.stroke();
+          ctx.globalAlpha = 1;
         }
+
+        const drawPill = (cx, cy, text, bgColor, borderColor, textColor) => {
+          ctx.save();
+          ctx.font = 'bold 10.5px "JetBrains Mono", "Noto Sans TC", sans-serif';
+          const tw = ctx.measureText(text).width;
+          const bw = tw + 10, bh = 17;
+          const bx = Math.max(padL + 2, Math.min(w - padR - bw - 2, cx - bw / 2));
+          const by = Math.max(padT + 2, Math.min(padT + ch - bh - 2, cy - bh / 2));
+          ctx.fillStyle = bgColor;
+          ctx.strokeStyle = borderColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = textColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.5);
+          ctx.restore();
+        };
 
         for (let tIdx = 0; tIdx < trades.length; tIdx++) {
           const tr = trades[tIdx];
+          const isFoc = tIdx === focusedTradeIdx;
+          if (chartView.focusOnly && !isFoc) continue;
           const eLocal = tr.entryIdx - offset;
           const xLocal = tr.exitIdx - offset;
           if (xLocal < startIdx || eLocal >= endIdx) continue;
-          const isFoc = tIdx === focusedTradeIdx;
           const x1 = xAt(eLocal), y1 = yAt(tr.entryPrice);
           const x2 = xAt(xLocal), y2 = yAt(tr.exitPrice);
           const isWin = tr.netPts >= 0;
 
           if (isFoc && Array.isArray(tr.defenseTrail) && tr.defenseTrail.length) {
             ctx.save();
-            ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]);
+            ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
             for (let d = 0; d < tr.defenseTrail.length; d++) {
               const seg = tr.defenseTrail[d];
               const sIdx = Math.max(startIdx, seg.idx - offset);
@@ -1121,25 +1165,32 @@
           }
 
           ctx.save();
-          ctx.strokeStyle = isFoc ? '#fbbf24' : (isWin ? 'rgba(251, 113, 133, 0.7)' : 'rgba(52, 211, 153, 0.7)');
-          ctx.lineWidth = isFoc ? 2.2 : 1.2; ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = isFoc ? '#fbbf24' : (isWin ? 'rgba(251, 113, 133, 0.35)' : 'rgba(52, 211, 153, 0.35)');
+          ctx.lineWidth = isFoc ? 2.4 : 1;
+          ctx.setLineDash(isFoc ? [4, 3] : [2, 3]);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
           ctx.restore();
 
           if (eLocal >= startIdx && eLocal < endIdx) {
-            ctx.fillStyle = tr.side === '多' ? '#f59e0b' : '#38bdf8';
+            ctx.fillStyle = isFoc ? (tr.side === '多' ? '#f59e0b' : '#38bdf8') : 'rgba(148,163,184,0.45)';
+            const sz = isFoc ? 6 : 3.5;
             ctx.beginPath();
-            if (tr.side === '多') { ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - 5, y1 + 12); ctx.lineTo(x1 + 5, y1 + 12); }
-            else { ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - 5, y1 - 12); ctx.lineTo(x1 + 5, y1 - 12); }
+            if (tr.side === '多') { ctx.moveTo(x1, y1 + 4); ctx.lineTo(x1 - sz, y1 + 4 + sz * 1.4); ctx.lineTo(x1 + sz, y1 + 4 + sz * 1.4); }
+            else { ctx.moveTo(x1, y1 - 4); ctx.lineTo(x1 - sz, y1 - 4 - sz * 1.4); ctx.lineTo(x1 + sz, y1 - 4 - sz * 1.4); }
             ctx.closePath(); ctx.fill();
+            if (isFoc) {
+              const lblY = tr.side === '多' ? y1 + 26 : y1 - 24;
+              drawPill(x1, lblY, `進 ${tr.side} ${tr.entryPrice.toLocaleString()}`, 'rgba(15, 23, 42, 0.92)', '#f59e0b', '#fde68a');
+            }
           }
           if (xLocal >= startIdx && xLocal < endIdx) {
-            ctx.fillStyle = isWin ? '#fb7185' : '#34d399';
-            ctx.beginPath(); ctx.arc(x2, y2, isFoc ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
-            if (isFoc || count <= 180) {
-              ctx.font = 'bold 10px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
-              ctx.fillStyle = isWin ? '#fda4af' : '#6ee7b7';
-              ctx.fillText((tr.netPts >= 0 ? '+' : '') + tr.netPts, x2, y2 - 8);
+            ctx.fillStyle = isFoc ? (isWin ? '#fb7185' : '#34d399') : (isWin ? 'rgba(251,113,133,0.45)' : 'rgba(52,211,153,0.45)');
+            ctx.beginPath(); ctx.arc(x2, y2, isFoc ? 5 : 2.5, 0, Math.PI * 2); ctx.fill();
+            if (isFoc) {
+              const signStr = `${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
+              const sameCandle = Math.abs(x2 - x1) < 60 && Math.abs(y2 - y1) < 30;
+              const lblY = sameCandle ? (tr.side === '多' ? y2 - 22 : y2 + 24) : (y2 - 20);
+              drawPill(x2, lblY, `出 ${signStr} (${tr.exitPrice.toLocaleString()})`, 'rgba(15, 23, 42, 0.92)', isWin ? '#fb7185' : '#34d399', isWin ? '#fda4af' : '#6ee7b7');
             }
           }
         }
@@ -1159,6 +1210,26 @@
         }
       }
 
+      function updateFocusTradeSummary(tr) {
+        const bar = el('focusTradeSummaryBar');
+        if (!bar) return;
+        if (!tr) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+        const isWin = tr.netPts >= 0;
+        const ptsCls = isWin ? 'text-rose-300 font-bold' : 'text-emerald-300 font-bold';
+        const sideCls = tr.side === '多' ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold';
+        bar.innerHTML = `
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            <span class="${sideCls}">#${tr.id} ${tr.side}單</span>
+            <span>進場 <b class="text-slate-100">${tr.entryTime}</b> @ <b class="text-amber-200">${tr.entryPrice.toLocaleString()}</b></span>
+            <span class="text-slate-500">→</span>
+            <span>出場 <b class="text-slate-100">${tr.exitTime}</b> @ <b class="text-sky-200">${tr.exitPrice.toLocaleString()}</b></span>
+            <span class="${ptsCls}">${fmtSignPts(tr.netPts)} (${fmtTwd(tr.netTwd)})</span>
+            <span class="text-slate-400">持倉 ${tr.holdBars} 根</span>
+          </div>
+          <div class="text-slate-400">出場原因：<span class="text-slate-200">${tr.reason}</span></div>`;
+        bar.classList.remove('hidden');
+      }
+
       function centerChartOnTrade(tr) {
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
@@ -1166,7 +1237,7 @@
         const eLocal = tr.entryIdx - offset;
         const xLocal = tr.exitIdx - offset;
         const mid = Math.round((eLocal + xLocal) / 2);
-        const span = Math.max(80, Math.min(220, (xLocal - eLocal) * 3 + 50));
+        const span = Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26));
         chartView.visibleCount = span;
         chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
         switchTab('charts');
@@ -1178,6 +1249,7 @@
         focusedTradeIdx = idx;
         const tr = latestResult.trades[idx];
         el('lblFocusTrade').textContent = `#${tr.id} (${tr.side}) ${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
+        updateFocusTradeSummary(tr);
 
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
@@ -1272,10 +1344,26 @@
           updateKpi(s);
           renderTradesTable();
           focusedTradeIdx = msg.trades.length ? msg.trades.length - 1 : -1;
-          chartView.rightOffset = 0;
-          el('lblFocusTrade').textContent = msg.trades.length
-            ? `#${msg.trades[focusedTradeIdx].id} (${msg.trades[focusedTradeIdx].side}) ${msg.trades[focusedTradeIdx].netPts >= 0 ? '+' : ''}${msg.trades[focusedTradeIdx].netPts}點`
+          const initTr = focusedTradeIdx >= 0 ? msg.trades[focusedTradeIdx] : null;
+          el('lblFocusTrade').textContent = initTr
+            ? `#${initTr.id} (${initTr.side}) ${initTr.netPts >= 0 ? '+' : ''}${initTr.netPts}點`
             : '--';
+          updateFocusTradeSummary(initTr);
+          if (initTr) {
+            const offset = msg.chartData.offset || 0;
+            const total = msg.chartData.bars.length;
+            if (initTr.entryIdx >= offset + 5 && initTr.exitIdx < offset + total) {
+              const eLocal = initTr.entryIdx - offset, xLocal = initTr.exitIdx - offset;
+              const mid = Math.round((eLocal + xLocal) / 2);
+              const span = Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26));
+              chartView.visibleCount = span;
+              chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
+            } else {
+              chartView.rightOffset = 0;
+            }
+          } else {
+            chartView.rightOffset = 0;
+          }
           drawEquityCanvas();
           drawKlineCanvas();
         }
@@ -1334,6 +1422,24 @@
       el('btnClearAllRecords').addEventListener('click', () => { savedRecords = []; persistRecords(); });
       document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       el('tradeSideFilter').addEventListener('change', renderTradesTable);
+      el('btnToggleFocusOnly').addEventListener('click', () => {
+        chartView.focusOnly = !chartView.focusOnly;
+        const btn = el('btnToggleFocusOnly');
+        btn.textContent = chartView.focusOnly ? '僅看本筆' : '全部標記';
+        btn.className = chartView.focusOnly
+          ? 'px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-semibold'
+          : 'px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-semibold';
+        drawKlineCanvas();
+      });
+      el('btnToggleSmas').addEventListener('click', () => {
+        chartView.showSmas = !chartView.showSmas;
+        const btn = el('btnToggleSmas');
+        btn.textContent = chartView.showSmas ? '均線: 開' : '均線: 關';
+        btn.className = chartView.showSmas
+          ? 'px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px]'
+          : 'px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-400 text-[10px]';
+        drawKlineCanvas();
+      });
       el('btnPrevTrade').addEventListener('click', () => {
         if (!latestResult || !latestResult.trades.length) return;
         focusOnTrade(focusedTradeIdx <= 0 ? latestResult.trades.length - 1 : focusedTradeIdx - 1);
