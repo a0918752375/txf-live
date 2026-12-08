@@ -15,6 +15,8 @@ const yearRawCache = new Map();
 const dailyCache = new Map();
 let cachedExecBars = [];
 let cachedExecSmas = [];
+let cachedBars60 = [];
+let cachedSmas60 = [];
 
 function getTaiwanParts(tsMs) {
   const d = new Date(tsMs + TW_OFFSET_MS);
@@ -513,14 +515,19 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const longCandle60BodyPts = Math.max(5, Number(longCandleExit60Cond?.minBodyPts) || 35);
   const trailDefense60Only = longCandleExit60Cond?.trailOnly !== false;
 
-  // Map each 5m exec bar -> index of LAST CLOSED 60m bar strictly before current 60m bucket
+  // Map each 5m exec bar -> index of LAST CLOSED 60m bar strictly before current 60m bucket,
+  // plus the exact containing 60m bar index (execTo60Idx) for dual-timeframe chart plotting
   const closed60IdxFor5m = isDualMtf ? new Int32Array(n) : null;
+  const execTo60Idx = isDualMtf ? new Int32Array(n) : null;
   if (isDualMtf && bars60 && bars60.length) {
     let ptr = -1;
+    let curPtr = 0;
     for (let i = 0; i < n; i++) {
       const curBucket60 = Math.floor(execBars[i].ts / 3600000) * 3600000;
       while (ptr + 1 < bars60.length && bars60[ptr + 1].ts < curBucket60) ptr++;
       closed60IdxFor5m[i] = ptr;
+      while (curPtr + 1 < bars60.length && bars60[curPtr].ts < curBucket60) curPtr++;
+      execTo60Idx[i] = curPtr;
     }
   }
 
@@ -572,6 +579,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       side: pos === 1 ? '多' : '空',
       entryIdx,
       exitIdx,
+      entryIdx60: isDualMtf && entryIdx >= 0 ? execTo60Idx[entryIdx] : -1,
+      exitIdx60: isDualMtf && exitIdx >= 0 ? execTo60Idx[exitIdx] : -1,
       entryTime: `${execBars[entryIdx].dateStr} ${execBars[entryIdx].timeStr}`,
       exitTime: `${execBars[exitIdx].dateStr} ${execBars[exitIdx].timeStr}`,
       entryPrice: Math.round(entryPrice * 100) / 100,
@@ -1097,19 +1106,23 @@ self.onmessage = async (e) => {
       return;
     }
     if (msg.type === 'getBarSlice') {
-      if (!cachedExecBars.length) return;
+      const want60 = msg.tf === '60m' && cachedBars60.length > 0;
+      const srcBars = want60 ? cachedBars60 : cachedExecBars;
+      const srcSmas = want60 ? cachedSmas60 : cachedExecSmas;
+      if (!srcBars.length) return;
       const start = Math.max(0, Number(msg.startIdx) || 0);
-      const end = Math.min(cachedExecBars.length, Number(msg.endIdx) || cachedExecBars.length);
+      const end = Math.min(srcBars.length, Number(msg.endIdx) || srcBars.length);
       self.postMessage({
         type: 'barSlice',
         reqId,
         focusTradeIdx: msg.focusTradeIdx,
         chartData: {
-          totalBars: cachedExecBars.length,
+          tf: want60 ? '60m' : 'exec',
+          totalBars: srcBars.length,
           offset: start,
-          bars: cachedExecBars.slice(start, end),
+          bars: srcBars.slice(start, end),
           maPeriods: SMA_PERIODS,
-          smas: cachedExecSmas.map(a => Array.from(a.subarray(start, end))),
+          smas: srcSmas.map(a => Array.from(a.subarray(start, end))),
         },
       });
       return;
@@ -1148,6 +1161,8 @@ self.onmessage = async (e) => {
     const execSmas = computeAll5SMAs(execBars);
     cachedExecBars = execBars;
     cachedExecSmas = execSmas;
+    cachedBars60 = bars60 || [];
+    cachedSmas60 = smas60 || [];
 
     const res = runBacktestEngine(execBars, execSmas, bars60, smas60, cfg);
     const elapsedMs = Math.round(performance.now() - t0);
@@ -1174,6 +1189,7 @@ self.onmessage = async (e) => {
       trades: res.trades,
       equityCurve: eqCurve,
       chartData: {
+        tf: 'exec',
         totalBars: execBars.length,
         offset: winStart,
         bars: execBars.slice(winStart),

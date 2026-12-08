@@ -317,6 +317,10 @@
               <span id="klineHoverInfo" class="text-slate-400 tabular">滾輪縮放、拖曳平移</span>
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
+              <div id="klineTfSwitchGroup" class="hidden inline-flex items-center rounded border border-slate-600 overflow-hidden text-[10px]">
+                <button id="btnKlineTf5m" type="button" class="px-2 py-0.5 bg-amber-400/25 text-amber-200 font-bold">5K圖</button>
+                <button id="btnKlineTf60m" type="button" class="px-2 py-0.5 bg-slate-800 text-slate-300 hover:text-white">60K圖</button>
+              </div>
               <button id="btnToggleFocusOnly" type="button" class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-semibold" title="切換只看目前這筆 / 全部交易標記">僅看本筆</button>
               <button id="btnToggleSmas" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px]" title="顯示或隱藏均線">均線: 開</button>
               <button id="btnPrevTrade" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px]">◀ 上一筆</button>
@@ -427,6 +431,7 @@
         dragStartOffset: 0,
         focusOnly: true,
         showSmas: true,
+        klineTf: 'exec',
       };
 
       const el = (id) => document.getElementById(id);
@@ -1158,10 +1163,13 @@
         const yAt = (price) => padT + (1 - (price - lo) / (hi - lo)) * ch;
 
         // Subtle holding-period background band for the currently focused trade
+        const use60Chart = latestResult.config?.tfMode === '60m_5m' && latestResult.chartData?.tf === '60m';
+        const getPairIdx = (tr) => (use60Chart && tr.entryIdx60 >= 0) ? [tr.entryIdx60, tr.exitIdx60] : [tr.entryIdx, tr.exitIdx];
         const focTr = (focusedTradeIdx >= 0 && trades[focusedTradeIdx]) ? trades[focusedTradeIdx] : null;
         if (focTr) {
-          const fe = focTr.entryIdx - offset;
-          const fx = focTr.exitIdx - offset;
+          const [feRaw, fxRaw] = getPairIdx(focTr);
+          const fe = feRaw - offset;
+          const fx = fxRaw - offset;
           if (fx >= startIdx && fe < endIdx) {
             const xStart = Math.max(padL, xAt(Math.max(startIdx, fe)) - stepX * 0.45);
             const xEnd = Math.min(w - padR, xAt(Math.min(endIdx - 1, fx)) + stepX * 0.45);
@@ -1231,14 +1239,15 @@
           const tr = trades[tIdx];
           const isFoc = tIdx === focusedTradeIdx;
           if (chartView.focusOnly && !isFoc) continue;
-          const eLocal = tr.entryIdx - offset;
-          const xLocal = tr.exitIdx - offset;
+          const [eRaw, xRaw] = getPairIdx(tr);
+          const eLocal = eRaw - offset;
+          const xLocal = xRaw - offset;
           if (xLocal < startIdx || eLocal >= endIdx) continue;
           const x1 = xAt(eLocal), y1 = yAt(tr.entryPrice);
           const x2 = xAt(xLocal), y2 = yAt(tr.exitPrice);
           const isWin = tr.netPts >= 0;
 
-          if (isFoc && Array.isArray(tr.defenseTrail) && tr.defenseTrail.length) {
+          if (isFoc && !use60Chart && Array.isArray(tr.defenseTrail) && tr.defenseTrail.length) {
             ctx.save();
             ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
             for (let d = 0; d < tr.defenseTrail.length; d++) {
@@ -1320,12 +1329,29 @@
         bar.classList.remove('hidden');
       }
 
+      function updateKlineTfSwitchUI() {
+        const grp = el('klineTfSwitchGroup');
+        if (!grp) return;
+        const isDual = latestResult?.config?.tfMode === '60m_5m';
+        grp.classList.toggle('hidden', !isDual);
+        if (!isDual) return;
+        const b5 = el('btnKlineTf5m'), b60 = el('btnKlineTf60m');
+        const is60 = chartView.klineTf === '60m';
+        b5.className = is60
+          ? 'px-2 py-0.5 bg-slate-800 text-slate-300 hover:text-white'
+          : 'px-2 py-0.5 bg-amber-400/25 text-amber-200 font-bold';
+        b60.className = is60
+          ? 'px-2 py-0.5 bg-sky-400/25 text-sky-200 font-bold'
+          : 'px-2 py-0.5 bg-slate-800 text-slate-300 hover:text-white';
+      }
+
       function showBottomKline(show) {
         const listBox = el('bottomTradesListBox');
         const klineBox = el('bottomKlineBox');
         if (!listBox || !klineBox) return;
         listBox.classList.toggle('hidden', !!show);
         klineBox.classList.toggle('hidden', !show);
+        updateKlineTfSwitchUI();
         if (show) {
           requestAnimationFrame(() => drawKlineCanvas());
         }
@@ -1335,10 +1361,14 @@
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
         const total = cd.bars.length;
-        const eLocal = tr.entryIdx - offset;
-        const xLocal = tr.exitIdx - offset;
-        const mid = Math.round((eLocal + xLocal) / 2);
-        const span = Math.round(Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26)));
+        const is60 = latestResult?.config?.tfMode === '60m_5m' && cd.tf === '60m' && tr.entryIdx60 >= 0;
+        const eLocal = (is60 ? tr.entryIdx60 : tr.entryIdx) - offset;
+        const xLocal = (is60 ? tr.exitIdx60 : tr.exitIdx) - offset;
+        const rawDur = Math.max(1, xLocal - eLocal);
+        const span = Math.round(Math.max(45, Math.min(is60 ? 500 : 180, rawDur * 2.2 + 26)));
+        const mid = rawDur > span
+          ? Math.round(eLocal + span * 0.25)
+          : Math.round((eLocal + xLocal) / 2);
         chartView.visibleCount = span;
         chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
         showBottomKline(true);
@@ -1354,17 +1384,23 @@
         updateFocusTradeSummary(tr);
         showBottomKline(true);
 
+        const isDual = latestResult?.config?.tfMode === '60m_5m';
+        const wantTf = isDual ? chartView.klineTf : 'exec';
+        const eTarget = (wantTf === '60m' && tr.entryIdx60 >= 0) ? tr.entryIdx60 : tr.entryIdx;
+        const xTarget = (wantTf === '60m' && tr.exitIdx60 >= 0) ? tr.exitIdx60 : tr.exitIdx;
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
         const total = cd.bars.length;
-        if (tr.entryIdx >= offset + 20 && tr.exitIdx < offset + total - 5) {
+        const sameTf = (cd.tf || 'exec') === wantTf;
+        if (sameTf && eTarget >= offset + 20 && xTarget < offset + total - 5) {
           centerChartOnTrade(tr);
         } else {
           worker.postMessage({
             type: 'getBarSlice',
+            tf: wantTf,
             reqId: reqCounter,
-            startIdx: Math.max(0, tr.entryIdx - 400),
-            endIdx: tr.exitIdx + 400,
+            startIdx: Math.max(0, eTarget - 350),
+            endIdx: xTarget + 350,
             focusTradeIdx: idx,
           });
         }
@@ -1505,6 +1541,8 @@
           updateKpi(s);
           renderTradesTable();
           renderBottomTradesList();
+          chartView.klineTf = 'exec';
+          updateKlineTfSwitchUI();
           showBottomKline(false);
           focusedTradeIdx = -1;
           updateFocusTradeSummary(null);
@@ -1572,6 +1610,18 @@
       el('bottomTradeSort').addEventListener('change', renderBottomTradesList);
       el('bottomTradeFilter').addEventListener('change', renderBottomTradesList);
       el('btnBackToTradeList').addEventListener('click', () => showBottomKline(false));
+      el('btnKlineTf5m').addEventListener('click', () => {
+        if (chartView.klineTf === 'exec') return;
+        chartView.klineTf = 'exec';
+        updateKlineTfSwitchUI();
+        if (focusedTradeIdx >= 0) focusOnTrade(focusedTradeIdx);
+      });
+      el('btnKlineTf60m').addEventListener('click', () => {
+        if (chartView.klineTf === '60m') return;
+        chartView.klineTf = '60m';
+        updateKlineTfSwitchUI();
+        if (focusedTradeIdx >= 0) focusOnTrade(focusedTradeIdx);
+      });
       el('btnToggleFocusOnly').addEventListener('click', () => {
         chartView.focusOnly = !chartView.focusOnly;
         const btn = el('btnToggleFocusOnly');
