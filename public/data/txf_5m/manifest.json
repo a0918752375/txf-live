@@ -3,16 +3,16 @@
   "timeframe": "5m",
   "timeBasis": "open",
   "source": "txf-chart-workbench TXFR1 (2001-2026-12-01) + Capital TX00 & TAIFEX MIS",
-  "totalBars": 773239,
-  "totalBytes": 29145544,
+  "totalBars": 773282,
+  "totalBytes": 29147219,
   "years": [
     {
       "year": 2026,
       "url": "/data/txf_5m/2026.json",
-      "count": 51246,
-      "bytes": 1996956,
+      "count": 51289,
+      "bytes": 1998631,
       "first": "2026-01-01 00:00",
-      "last": "2026-12-08 21:10"
+      "last": "2026-12-09 00:45"
     },
     {
       "year": 2025,
