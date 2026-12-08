@@ -253,9 +253,58 @@
           </div>
         </div>
 
-        <div class="flex-1 min-h-[220px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
+        <!-- Bottom: Trade Results List by default, or K-line Replay when a trade is clicked -->
+        <div id="bottomTradesListBox" class="flex-1 min-h-[220px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
           <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
             <div class="flex items-center gap-2.5 flex-wrap">
+              <span class="font-bold text-amber-300">每筆交易結果清單</span>
+              <span id="bottomTradesCount" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 tabular">0 筆</span>
+              <span class="text-slate-400 text-[10.5px]">點選任一筆即可查看該筆 K 線與進出場點位</span>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <select id="bottomTradeSort" class="ctl-select !w-auto !py-0.5 text-[10.5px] font-semibold text-amber-200">
+                <option value="mddDesc" selected>單筆 MDD 最高排第一</option>
+                <option value="lossDesc">單筆虧損最大排第一</option>
+                <option value="winDesc">單筆獲利最高排第一</option>
+                <option value="timeDesc">時間順序（最新優先）</option>
+                <option value="timeAsc">時間順序（最早優先）</option>
+                <option value="holdDesc">持倉最久排第一</option>
+              </select>
+              <select id="bottomTradeFilter" class="ctl-select !w-auto !py-0.5 text-[10.5px]">
+                <option value="all" selected>全部交易</option>
+                <option value="win">只看獲利</option>
+                <option value="loss">只看虧損</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs tabular">
+              <thead class="sticky top-0 bg-[#151e30] text-[11px] text-slate-300 border-b border-[#253550]">
+                <tr>
+                  <th class="py-1.5 px-3">#</th>
+                  <th class="py-1.5 px-2">方向</th>
+                  <th class="py-1.5 px-2">進場時間</th>
+                  <th class="py-1.5 px-2 text-right">進場價</th>
+                  <th class="py-1.5 px-2">出場時間</th>
+                  <th class="py-1.5 px-2 text-right">出場價</th>
+                  <th class="py-1.5 px-2 text-right text-sky-300">單筆MDD(點)</th>
+                  <th class="py-1.5 px-2 text-right">淨損益(點)</th>
+                  <th class="py-1.5 px-2 text-right">淨損益(NT$)</th>
+                  <th class="py-1.5 px-2 text-right">持倉K數</th>
+                  <th class="py-1.5 px-3">出場原因</th>
+                </tr>
+              </thead>
+              <tbody id="bottomTradesTableBody" class="divide-y divide-[#1b273c]">
+                <tr><td colspan="11" class="py-12 text-center text-slate-400">執行回測後，這裡會先列出每一筆交易（預設依單筆 MDD 最高排序），點任一筆再顯示進出場 K 線。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="bottomKlineBox" class="hidden flex-1 min-h-[220px] bg-[#111827] border border-[#223047] rounded-lg flex flex-col overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#1f2c42] text-[11px] shrink-0">
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <button id="btnBackToTradeList" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-200 text-[10.5px] font-semibold">← 返回每筆清單</button>
               <span class="font-bold text-sky-300">K 線複盤圖</span>
               <span class="inline-flex items-center gap-2 text-[10px] tabular">
                 <span class="text-amber-300">━ 5</span>
@@ -1259,6 +1308,17 @@
         bar.classList.remove('hidden');
       }
 
+      function showBottomKline(show) {
+        const listBox = el('bottomTradesListBox');
+        const klineBox = el('bottomKlineBox');
+        if (!listBox || !klineBox) return;
+        listBox.classList.toggle('hidden', !!show);
+        klineBox.classList.toggle('hidden', !show);
+        if (show) {
+          requestAnimationFrame(() => drawKlineCanvas());
+        }
+      }
+
       function centerChartOnTrade(tr) {
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
@@ -1269,6 +1329,7 @@
         const span = Math.round(Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26)));
         chartView.visibleCount = span;
         chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
+        showBottomKline(true);
         switchTab('charts');
       }
 
@@ -1279,6 +1340,7 @@
         const tr = latestResult.trades[idx];
         el('lblFocusTrade').textContent = `#${tr.id} (${tr.side}) ${tr.netPts >= 0 ? '+' : ''}${tr.netPts}點`;
         updateFocusTradeSummary(tr);
+        showBottomKline(true);
 
         const cd = latestResult.chartData;
         const offset = cd.offset || 0;
@@ -1294,6 +1356,58 @@
             focusTradeIdx: idx,
           });
         }
+      }
+
+      function renderBottomTradesList() {
+        const tbody = el('bottomTradesTableBody');
+        const cntEl = el('bottomTradesCount');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+        if (!latestResult || !latestResult.trades.length) {
+          if (cntEl) cntEl.textContent = '0 筆';
+          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">無成交筆數，請調整左側條件後再執行回測</td></tr>';
+          return;
+        }
+        const sortMode = el('bottomTradeSort')?.value || 'mddDesc';
+        const fMode = el('bottomTradeFilter')?.value || 'all';
+        const rows = latestResult.trades
+          .map((t, origIdx) => ({ t, origIdx }))
+          .filter(({ t }) => fMode === 'all' || (fMode === 'win' ? t.netPts > 0 : t.netPts <= 0));
+
+        rows.sort((a, b) => {
+          const ta = a.t, tb = b.t;
+          if (sortMode === 'mddDesc') return (tb.mddPts || 0) - (ta.mddPts || 0) || ta.netPts - tb.netPts;
+          if (sortMode === 'lossDesc') return ta.netPts - tb.netPts;
+          if (sortMode === 'winDesc') return tb.netPts - ta.netPts;
+          if (sortMode === 'holdDesc') return tb.holdBars - ta.holdBars;
+          if (sortMode === 'timeAsc') return ta.id - tb.id;
+          return tb.id - ta.id;
+        });
+
+        if (cntEl) cntEl.textContent = rows.length > 600 ? `顯示前 600 / 共 ${rows.length} 筆` : `${rows.length} 筆`;
+        const frag = document.createDocumentFragment();
+        rows.slice(0, 600).forEach(({ t, origIdx }) => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/60 cursor-pointer transition';
+          const pnlCls = t.netPts >= 0 ? 'text-rose-400' : 'text-emerald-400';
+          const sideCls = t.side === '多' ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+          tr.innerHTML = `
+            <td class="py-1.5 px-3 text-slate-400">#${t.id}</td>
+            <td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded text-[10px] border ${sideCls}">${t.side}</span></td>
+            <td class="py-1.5 px-2 text-slate-300">${t.entryTime}</td>
+            <td class="py-1.5 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
+            <td class="py-1.5 px-2 text-slate-300">${t.exitTime}</td>
+            <td class="py-1.5 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
+            <td class="py-1.5 px-2 text-right font-semibold text-sky-300">${(t.mddPts || 0) > 0 ? '-' + Number(t.mddPts).toLocaleString() : '0'}</td>
+            <td class="py-1.5 px-2 text-right font-bold ${pnlCls}">${t.netPts >= 0 ? '+' : ''}${t.netPts}</td>
+            <td class="py-1.5 px-2 text-right ${pnlCls}">${fmtTwd(t.netTwd)}</td>
+            <td class="py-1.5 px-2 text-right text-slate-400">${t.holdBars}</td>
+            <td class="py-1.5 px-3 text-slate-300">${t.reason}</td>
+          `;
+          tr.addEventListener('click', () => focusOnTrade(origIdx));
+          frag.appendChild(tr);
+        });
+        tbody.appendChild(frag);
       }
 
       function renderTradesTable() {
@@ -1378,29 +1492,11 @@
           el('statusBarText').className = holdWarn ? 'text-[11px] text-rose-300 tabular' : 'text-[11px] text-slate-300 tabular';
           updateKpi(s);
           renderTradesTable();
-          focusedTradeIdx = msg.trades.length ? msg.trades.length - 1 : -1;
-          const initTr = focusedTradeIdx >= 0 ? msg.trades[focusedTradeIdx] : null;
-          el('lblFocusTrade').textContent = initTr
-            ? `#${initTr.id} (${initTr.side}) ${initTr.netPts >= 0 ? '+' : ''}${initTr.netPts}點`
-            : '--';
-          updateFocusTradeSummary(initTr);
-          if (initTr) {
-            const offset = msg.chartData.offset || 0;
-            const total = msg.chartData.bars.length;
-            if (initTr.entryIdx >= offset + 5 && initTr.exitIdx < offset + total) {
-              const eLocal = initTr.entryIdx - offset, xLocal = initTr.exitIdx - offset;
-              const mid = Math.round((eLocal + xLocal) / 2);
-              const span = Math.round(Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26)));
-              chartView.visibleCount = span;
-              chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
-            } else {
-              chartView.rightOffset = 0;
-            }
-          } else {
-            chartView.rightOffset = 0;
-          }
+          renderBottomTradesList();
+          showBottomKline(false);
+          focusedTradeIdx = -1;
+          updateFocusTradeSummary(null);
           drawEquityCanvas();
-          drawKlineCanvas();
         }
       };
 
@@ -1458,6 +1554,9 @@
       el('btnClearAllRecords').addEventListener('click', () => { savedRecords = []; persistRecords(); });
       document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
       el('tradeSideFilter').addEventListener('change', renderTradesTable);
+      el('bottomTradeSort').addEventListener('change', renderBottomTradesList);
+      el('bottomTradeFilter').addEventListener('change', renderBottomTradesList);
+      el('btnBackToTradeList').addEventListener('click', () => showBottomKline(false));
       el('btnToggleFocusOnly').addEventListener('click', () => {
         chartView.focusOnly = !chartView.focusOnly;
         const btn = el('btnToggleFocusOnly');

@@ -523,6 +523,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let entryIdx = -1;
   let entryPrice = 0;
   let bestFavorable = 0;
+  let tradeMddPts = 0;
   let defenseLvl = null;
   let defenseHistory = [];
   let activeSettle = null;
@@ -537,6 +538,14 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let prevDayMtmEq = 0;
 
   function closeTrade(exitIdx, exitPrice, reason) {
+    if (exitIdx > entryIdx) {
+      const prevBar = execBars[exitIdx - 1];
+      const prevPeak = pos === 1 ? Math.max(bestFavorable, prevBar.high) : Math.min(bestFavorable, prevBar.low);
+      const prevDd = pos === 1 ? Math.max(0, prevPeak - prevBar.low) : Math.max(0, prevBar.high - prevPeak);
+      if (prevDd > tradeMddPts) tradeMddPts = prevDd;
+    }
+    const exitDd = pos === 1 ? Math.max(0, bestFavorable - exitPrice) : Math.max(0, exitPrice - bestFavorable);
+    if (exitDd > tradeMddPts) tradeMddPts = exitDd;
     const rawPts = pos === 1 ? (exitPrice - entryPrice) : (entryPrice - exitPrice);
     const netPts = rawPts - costPts;
     const netTwd = netPts * pointValue;
@@ -562,6 +571,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       rawPts: Math.round(rawPts * 100) / 100,
       netPts: Math.round(netPts * 100) / 100,
       netTwd: Math.round(netTwd),
+      mddPts: Math.round(tradeMddPts * 10) / 10,
       cumPts: Math.round(cumPts * 100) / 100,
       holdBars,
       reason,
@@ -574,7 +584,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entryPrice = 0; bestFavorable = 0; defenseLvl = null; defenseHistory = []; activeSettle = null;
+    pos = 0; entryIdx = -1; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseHistory = []; activeSettle = null;
   }
 
   function maybeUpdateDefenseFromBar(barIdx) {
@@ -605,6 +615,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       entryIdx = i;
       entryPrice = b.open;
       bestFavorable = b.open;
+      tradeMddPts = 0;
       defenseLvl = null;
       defenseHistory = [];
       activeSettle = resolveContractSettlement(b, isDailyExec);
@@ -842,7 +853,11 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
         }
       }
 
-      if (!exited) maybeUpdateDefenseFromBar(i);
+      if (!exited) {
+        const barDd = pos === 1 ? Math.max(0, bestFavorable - b.low) : Math.max(0, b.high - bestFavorable);
+        if (barDd > tradeMddPts) tradeMddPts = barDd;
+        maybeUpdateDefenseFromBar(i);
+      }
     }
 
     // 3. Evaluate Entry when flat (must have at least 1 active condition)
@@ -866,6 +881,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             entryIdx = i;
             entryPrice = fillP;
             bestFavorable = fillP;
+            tradeMddPts = 0;
             defenseLvl = null;
             defenseHistory = [];
             activeSettle = resolveContractSettlement(b, isDailyExec);
