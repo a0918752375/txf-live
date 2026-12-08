@@ -631,6 +631,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
 
   let pos = 0;
   let entryIdx = -1;
+  let defenseBarIdx = -1;
   let entry60BucketTs = 0;
   let entry60Bar = null;
   let entry60BarIdx = -1;
@@ -721,7 +722,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entry60BarIdx = -1; entryPrice = 0; bestFavorable = 0; worstPrice = 0; tradeMddPts = 0; tradeMaePts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
+    pos = 0; entryIdx = -1; defenseBarIdx = -1; entry60BucketTs = 0; entry60Bar = null; entry60BarIdx = -1; entryPrice = 0; bestFavorable = 0; worstPrice = 0; tradeMddPts = 0; tradeMaePts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
   }
 
   function computeCandleDefenseCandidate(bars, barIdx, cond) {
@@ -821,9 +822,17 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     if (!isEntryTouch && pendingEnter && pos === 0) {
       pos = isLong ? 1 : -1;
       entryIdx = i;
-      entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
-      entry60Bar = null;
-      entry60BarIdx = -1;
+      defenseBarIdx = pendingSignalBarIdx >= 0 ? pendingSignalBarIdx : entryIdx;
+      const sig60Idx = (isDualMtf && conds60.length > 0 && pendingSignalBarIdx >= 0) ? closed60IdxFor5m[pendingSignalBarIdx] : -1;
+      if (sig60Idx >= 0) {
+        entry60Bar = bars60[sig60Idx];
+        entry60BarIdx = sig60Idx;
+        entry60BucketTs = entry60Bar.ts;
+      } else {
+        entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
+        entry60Bar = null;
+        entry60BarIdx = -1;
+      }
       entryPrice = b.open;
       bestFavorable = b.open;
       worstPrice = b.open;
@@ -1131,8 +1140,8 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
                 }
               }
             }
-          } else if (entryIdx >= 0 && i > entryIdx) {
-            const tgt = resolveEntryBarDefenseTarget(execBars, entryIdx, ec);
+          } else if (defenseBarIdx >= 0 && i > defenseBarIdx) {
+            const tgt = resolveEntryBarDefenseTarget(execBars, defenseBarIdx, ec);
             if (tgt) {
               const { lvl, tag } = tgt;
               if (isEcTouch) {
@@ -1196,9 +1205,17 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           if (fillP !== null) {
             pos = isLong ? 1 : -1;
             entryIdx = i;
-            entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
-            entry60Bar = null;
-            entry60BarIdx = -1;
+            defenseBarIdx = entryIdx;
+            const sig60Idx = (isDualMtf && conds60.length > 0) ? closed60IdxFor5m[i] : -1;
+            if (sig60Idx >= 0) {
+              entry60Bar = bars60[sig60Idx];
+              entry60BarIdx = sig60Idx;
+              entry60BucketTs = entry60Bar.ts;
+            } else {
+              entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
+              entry60Bar = null;
+              entry60BarIdx = -1;
+            }
             entryPrice = fillP;
             bestFavorable = fillP;
             worstPrice = fillP;
