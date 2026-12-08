@@ -1743,14 +1743,15 @@
         for (const b of sourceBars) {
           const bucketTs = getBarBucketTs(b.ts, mode);
           const cur = map.get(bucketTs);
+          const isStockBar = b.session === '上市' || b.session === '上櫃';
           if (!cur) {
             const tw = getTaiwanParts(bucketTs);
             map.set(bucketTs, {
               ts: bucketTs,
               dateStr: (isIntraday || mode === '1d') ? formatDateTW(bucketTs) : b.dateStr,
-              weekday: WEEKDAYS[tw.dow],
-              timeStr: isIntraday ? formatTimeTW(bucketTs) : '08:45',
-              session: isIntraday ? ((tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤') : '日盤',
+              weekday: (isIntraday || mode === '1d') ? WEEKDAYS[tw.dow] : b.weekday,
+              timeStr: isIntraday ? formatTimeTW(bucketTs) : (isStockBar ? '09:00' : '08:45'),
+              session: isStockBar ? b.session : (isIntraday ? ((tw.h >= 8 && tw.h < 14) ? '日盤' : '夜盤') : '日盤'),
               open: b.open,
               high: b.high,
               low: b.low,
@@ -1761,7 +1762,10 @@
             if (b.high > cur.high) cur.high = b.high;
             if (b.low < cur.low) cur.low = b.low;
             cur.close = b.close;
-            if (!isIntraday && mode !== '1d') cur.dateStr = b.dateStr;
+            if (!isIntraday && mode !== '1d') {
+              cur.dateStr = b.dateStr;
+              cur.weekday = b.weekday;
+            }
             cur.volume += b.volume;
           }
         }
@@ -2131,9 +2135,9 @@
         }
         try {
           const [res5m, res60m, res1d, resQuote] = await Promise.all([
-            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=5m`, { cache: 'default' }).catch(() => null),
-            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=60m`, { cache: 'default' }).catch(() => null),
-            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=1d`, { cache: 'default' }).catch(() => null),
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=5m`, { cache: 'no-cache' }).catch(() => null),
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=60m`, { cache: 'no-cache' }).catch(() => null),
+            fetch(`/api/stock-history?symbol=${encodeURIComponent(code)}&tf=1d`, { cache: 'no-cache' }).catch(() => null),
             fetch(`/api/stock-quote?symbol=${encodeURIComponent(code)}`, { cache: 'no-store' }).catch(() => null)
           ]);
 
@@ -2242,7 +2246,9 @@
             if (quotePayload && quotePayload.price) {
               state.live.mode = 'proxy';
               state.live.connectedLive = true;
-              state.live.statusText = `已連線即時報價 (${quotePayload.source || 'TWSE MIS'})`;
+              state.live.statusText = isMarketTradingNow(true)
+                ? `已連線即時報價 (${quotePayload.source || 'TWSE MIS'})`
+                : `台股已收盤 · 顯示最新收盤報價 (${quotePayload.source || 'TWSE MIS'})`;
               applyLiveTick(quotePayload.price, Number(quotePayload.tickVol || 1), {
                 refPrice: Number(quotePayload.refPrice || state.stockMeta[code].refPrice),
                 open: Number(quotePayload.open || quotePayload.price),
@@ -5770,6 +5776,54 @@
       // ============================================================
       // 9. DATA WINDOW & HEADER/FOOTER SYNC
       // ============================================================
+      function isBarStillForming(pane, b, idx, bars) {
+        if (state.replay.active || !b || idx !== bars.length - 1) return false;
+        const nowTs = Date.now();
+        const nowTw = getTaiwanParts(nowTs);
+        const nowDate = formatDateTW(nowTs);
+        const nowMin = nowTw.h * 60 + nowTw.min;
+        const isStock = isStockMode() || b.session === '上市' || b.session === '上櫃';
+        const tfId = pane.tf || pane.timeframe;
+        const closeH = 13;
+        const closeM = isStock ? 30 : 45;
+
+        if (tfId === '5m' || tfId === '60m') {
+          const tfMin = tfId === '5m' ? 5 : 60;
+          let barEndTs = b.ts + tfMin * 60000;
+          if (isStock && tfId === '60m' && b.timeStr === '13:00') {
+            const p = getTaiwanParts(b.ts);
+            barEndTs = Date.UTC(p.y, p.m - 1, p.day, 13, 30, 0) - TW_OFFSET_MS;
+          }
+          return nowTs < barEndTs;
+        }
+        if (tfId === '1d') {
+          if (nowDate > b.dateStr) return false;
+          if (nowDate < b.dateStr) return true;
+          return nowMin < closeH * 60 + closeM;
+        }
+        if (tfId === '1w') {
+          const bTw = getTaiwanParts(b.ts);
+          const daysToFri = bTw.dow === 0 ? 5 : (bTw.dow === 6 ? 6 : 5 - bTw.dow);
+          const fridayCloseTs = Date.UTC(bTw.y, bTw.m - 1, bTw.day + daysToFri, closeH, closeM, 0) - TW_OFFSET_MS;
+          return nowTs < fridayCloseTs;
+        }
+        if (tfId === '1M') {
+          const bYM = b.dateStr.slice(0, 7);
+          const nowYM = nowDate.slice(0, 7);
+          if (nowYM > bYM) return false;
+          if (nowYM < bYM) return true;
+          const lastDt = new Date(Date.UTC(nowTw.y, nowTw.m, 0));
+          while (lastDt.getUTCDay() === 0 || lastDt.getUTCDay() === 6) {
+            lastDt.setUTCDate(lastDt.getUTCDate() - 1);
+          }
+          const lastBiz = lastDt.getUTCDate();
+          if (nowTw.day > lastBiz) return false;
+          if (nowTw.day === lastBiz && nowMin >= closeH * 60 + closeM) return false;
+          return true;
+        }
+        return false;
+      }
+
       function updateDataWindowFromActivePane() {
         const pane = state.panes[state.activePaneId];
         const bars = getVisibleBars(pane);
@@ -5783,11 +5837,11 @@
         const chgPct = prev.close ? (chg / prev.close) * 100 : 0;
         const range = Math.max(0.0001, b.high - b.low);
         const bodyPct = (Math.abs(b.close - b.open) / range) * 100;
-        const isLast = idx === bars.length - 1 && !state.replay.active;
+        const isForming = isBarStillForming(pane, b, idx, bars);
 
         document.getElementById('dwDate').textContent = `${b.dateStr} ${b.weekday}`;
         document.getElementById('dwTime').textContent = b.timeStr;
-        document.getElementById('dwSessionState').textContent = `${b.session} · 開棒時間 · ${isLast ? '即時未收完' : '已收棒'}`;
+        document.getElementById('dwSessionState').textContent = `${b.session} · 開棒時間 · ${isForming ? '即時未收完' : '已收棒'}`;
 
         document.getElementById('dwO').textContent = fmtNum(b.open, 2);
         document.getElementById('dwH').textContent = fmtNum(b.high, 2);

@@ -100,7 +100,11 @@ class ShioajiBridge:
         clean = str(code or "").strip().upper()
         if not clean:
             return None
-        c = self.api.Contracts.Stocks.get(clean)
+        c = None
+        try:
+            c = self.api.Contracts.Stocks.get(clean)
+        except Exception:
+            c = None
         if c is None:
             try:
                 c = self.api.Contracts.Stocks[clean]
@@ -1001,7 +1005,10 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         if not bridge.ready:
             return await proxy_upstream(request)
         loop = asyncio.get_running_loop()
-        entry = await loop.run_in_executor(None, bridge.subscribe_primary_sync, sym)
+        try:
+            entry = await loop.run_in_executor(None, bridge.subscribe_primary_sync, sym)
+        except Exception:
+            entry = None
         if not entry or not entry.get("price"):
             return await proxy_upstream(request)
         return web.json_response(entry, headers={"Cache-Control": "no-store"})
@@ -1059,7 +1066,10 @@ def make_app(bridge: ShioajiBridge, open_browser: bool) -> web.Application:
         if sym != "TXF" or not bridge.ready:
             return await proxy_upstream(request)
         loop = asyncio.get_running_loop()
-        entry = await loop.run_in_executor(None, bridge.subscribe_futures_sync)
+        try:
+            entry = await loop.run_in_executor(None, bridge.subscribe_futures_sync)
+        except Exception:
+            entry = None
         if not entry or not entry.get("price"):
             return await proxy_upstream(request)
         return web.json_response(entry, headers={"Cache-Control": "no-store"})
