@@ -1057,11 +1057,13 @@
         const offset = latestResult.chartData.offset || 0;
         const trades = latestResult.trades || [];
         const total = bars.length;
-        const visCount = Math.max(30, Math.min(total, chartView.visibleCount));
-        chartView.rightOffset = Math.max(0, Math.min(Math.max(0, total - visCount), chartView.rightOffset));
+        const visCount = Math.max(1, Math.min(total, Math.round(chartView.visibleCount) || 100));
+        chartView.visibleCount = visCount;
+        chartView.rightOffset = Math.max(0, Math.min(Math.max(0, total - visCount), Math.round(chartView.rightOffset) || 0));
         const endIdx = total - chartView.rightOffset;
         const startIdx = Math.max(0, endIdx - visCount);
         const count = endIdx - startIdx;
+        if (count <= 0) return;
 
         const padL = 10, padR = 58, padT = 14, padB = 22;
         const cw = w - padL - padR, ch = h - padT - padB;
@@ -1069,6 +1071,7 @@
         let lo = Infinity, hi = -Infinity;
         for (let i = startIdx; i < endIdx; i++) {
           const b = bars[i];
+          if (!b) continue;
           if (b.low < lo) lo = b.low;
           if (b.high > hi) hi = b.high;
           for (let m = 0; m < 5; m++) {
@@ -1254,7 +1257,7 @@
         const eLocal = tr.entryIdx - offset;
         const xLocal = tr.exitIdx - offset;
         const mid = Math.round((eLocal + xLocal) / 2);
-        const span = Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26));
+        const span = Math.round(Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26)));
         chartView.visibleCount = span;
         chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
         switchTab('charts');
@@ -1372,7 +1375,7 @@
             if (initTr.entryIdx >= offset + 5 && initTr.exitIdx < offset + total) {
               const eLocal = initTr.entryIdx - offset, xLocal = initTr.exitIdx - offset;
               const mid = Math.round((eLocal + xLocal) / 2);
-              const span = Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26));
+              const span = Math.round(Math.max(45, Math.min(160, (xLocal - eLocal) * 2.2 + 26)));
               chartView.visibleCount = span;
               chartView.rightOffset = Math.max(0, total - Math.min(total, mid + Math.floor(span / 2)));
             } else {
@@ -1484,14 +1487,14 @@
         const { bars, smas } = latestResult.chartData;
         const rect = kCanvas.getBoundingClientRect();
         const padL = 10, padR = 58, cw = rect.width - padL - padR;
-        const visCount = Math.max(30, Math.min(bars.length, chartView.visibleCount));
+        const visCount = Math.max(1, Math.min(bars.length, Math.round(chartView.visibleCount) || 100));
         if (chartView.dragging) {
           const barDelta = Math.round(((e.clientX - chartView.dragStartX) / Math.max(1, cw)) * visCount);
-          chartView.rightOffset = Math.max(0, Math.min(bars.length - visCount, chartView.dragStartOffset + barDelta));
+          chartView.rightOffset = Math.max(0, Math.min(Math.max(0, bars.length - visCount), chartView.dragStartOffset + barDelta));
           drawKlineCanvas();
           return;
         }
-        const endIdx = bars.length - chartView.rightOffset;
+        const endIdx = bars.length - Math.max(0, Math.round(chartView.rightOffset) || 0);
         const startIdx = Math.max(0, endIdx - visCount);
         const idx = Math.max(startIdx, Math.min(endIdx - 1, Math.floor(startIdx + ((e.clientX - rect.left - padL) / Math.max(1, cw)) * (endIdx - startIdx))));
         chartView.hoverIdx = idx;
