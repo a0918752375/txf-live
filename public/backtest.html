@@ -180,6 +180,7 @@
             <button type="button" class="add-chip add-exit-btn" data-kind="maSlopeExit">📈 均線上揚/下彎</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="maCrossExit">✂️ 均線反穿</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="breakExtremeN">🕯️ 破前 N 根高低</button>
+            <button type="button" class="add-chip add-exit-btn" data-kind="entryBarDefense">📍 破進場K棒低/高點</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="stopLoss">🛑 固定停損</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="takeProfit">🎯 固定停利</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="trailingStop">📈 移動停利</button>
@@ -419,6 +420,7 @@
           case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1 };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2 };
           case 'breakExtremeN': return { ...base, barsN: 3 };
+          case 'entryBarDefense': return { ...base };
           case 'stopLoss': return { ...base, pts: 80 };
           case 'takeProfit': return { ...base, pts: 150 };
           case 'trailingStop': return { ...base, triggerPts: 100, distPts: 40 };
@@ -644,6 +646,12 @@
                 <input data-field="barsN" type="number" min="1" max="60" value="${c.barsN || 3}" class="ctl-input !w-14 !py-0.5 text-center tabular" />
                 <span class="text-[11px] text-slate-300">根極值（多破低/空過高）</span>
               </div>`;
+          } else if (c.kind === 'entryBarDefense') {
+            bodyHtml = `
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-bold text-amber-300">📍 破進場K棒低／高點</span>
+                <span class="text-[10.5px] text-slate-400">做多破進場K棒低點／做空過進場K棒高點</span>
+              </div>`;
           } else if (c.kind === 'stopLoss') {
             bodyHtml = `
               <div class="flex items-center gap-1.5">
@@ -815,6 +823,7 @@
         if (c.kind === 'maSlopeExit') return `SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
         if (c.kind === 'maCrossExit') return `${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
         if (c.kind === 'breakExtremeN') return `破前${c.barsN}根極值`;
+        if (c.kind === 'entryBarDefense') return '破進場K棒低/高';
         if (c.kind === 'stopLoss') return `停損${c.pts}`;
         if (c.kind === 'takeProfit') return `停利${c.pts}`;
         if (c.kind === 'trailingStop') return `移停${c.triggerPts}/${c.distPts}`;

@@ -805,6 +805,26 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
               }
             }
           }
+        } else if (ec.kind === 'entryBarDefense' && entryIdx >= 0 && i > entryIdx) {
+          const eb = execBars[entryIdx];
+          const lvl = pos === 1 ? eb.low : eb.high;
+          if (isExitTouch) {
+            if (pos === 1 && b.low <= lvl) {
+              closeTrade(i, Math.min(b.open, lvl), `觸破進場K低(${lvl})`);
+              exited = true;
+            } else if (pos === -1 && b.high >= lvl) {
+              closeTrade(i, Math.max(b.open, lvl), `觸過進場K高(${lvl})`);
+              exited = true;
+            }
+          } else if (i < n - 1) {
+            if (pos === 1 && b.close < lvl) {
+              closeTrade(i + 1, execBars[i + 1].open, `收破進場K低(${lvl})`);
+              exited = true;
+            } else if (pos === -1 && b.close > lvl) {
+              closeTrade(i + 1, execBars[i + 1].open, `收過進場K高(${lvl})`);
+              exited = true;
+            }
+          }
         } else if (ec.kind === 'monthlySettle' && activeSettle) {
           if (isDailyExec) {
             if (b.dateStr >= activeSettle.dateStr) {
