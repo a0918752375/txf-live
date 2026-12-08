@@ -462,7 +462,7 @@
 
       function createDefaultExitCond(kind) {
         const isLong = el('cfgDirection').value !== 'short';
-        const base = { id: nextCondId++, kind, enabled: true };
+        const base = { id: nextCondId++, kind, enabled: true, tf: 'exec' };
         switch (kind) {
           case 'longCandleDefense': return { ...base, minBodyPts: 35, trailOnly: true };
           case 'breakMa': return { ...base, maIdx: 2 };
@@ -643,7 +643,14 @@
           return;
         }
 
+        const isDual = el('cfgTfMode').value === '60m_5m';
+        const tfSupportedExits = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
         listEl.innerHTML = exitConditions.map((c, idx) => {
+          const tfPicker = (isDual && tfSupportedExits.has(c.kind)) ? `
+            <select data-field="tf" class="ctl-select !w-16 !py-0.5 text-[10.5px] font-bold ${c.tf === '60m' ? 'text-sky-300 border-sky-500/40' : 'text-amber-300 border-amber-500/40'}">
+              <option value="exec" ${c.tf !== '60m' ? 'selected' : ''}>5K</option>
+              <option value="60m" ${c.tf === '60m' ? 'selected' : ''}>60K</option>
+            </select>` : '';
           let bodyHtml = '';
           if (c.kind === 'longCandleDefense') {
             bodyHtml = `
@@ -740,7 +747,10 @@
                   <input data-field="enabled" type="checkbox" class="accent-emerald-400 mt-1 shrink-0" ${c.enabled !== false ? 'checked' : ''} title="勾選啟用 / 取消暫停" />
                   <div class="flex-1 min-w-0">${bodyHtml}</div>
                 </div>
-                <button type="button" class="del-cond-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 text-xs shrink-0" title="移除">×</button>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${tfPicker}
+                  <button type="button" class="del-cond-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 text-xs" title="移除">×</button>
+                </div>
               </div>
             </div>`;
         }).join('');
@@ -866,13 +876,15 @@
         return c.kind;
       }
 
-      function describeExitCond(c) {
-        if (c.kind === 'longCandleDefense') return `長紅低/黑高(≥${c.minBodyPts})`;
-        if (c.kind === 'breakMa') return `破SMA${SMA_PERIODS[c.maIdx]}`;
-        if (c.kind === 'maSlopeExit') return `SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
-        if (c.kind === 'maCrossExit') return `${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
-        if (c.kind === 'breakExtremeN') return `破前${c.barsN}根極值`;
-        if (c.kind === 'entryBarDefense') return '破進場K棒低/高';
+      function describeExitCond(c, tfMode) {
+        const tfKinds = new Set(['longCandleDefense', 'breakMa', 'maSlopeExit', 'maCrossExit', 'breakExtremeN', 'entryBarDefense']);
+        const prefix = (tfMode === '60m_5m' && tfKinds.has(c.kind)) ? `[${c.tf === '60m' ? '60K' : '5K'}]` : '';
+        if (c.kind === 'longCandleDefense') return `${prefix}長紅低/黑高(≥${c.minBodyPts})`;
+        if (c.kind === 'breakMa') return `${prefix}破SMA${SMA_PERIODS[c.maIdx]}`;
+        if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
+        if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
+        if (c.kind === 'breakExtremeN') return `${prefix}破前${c.barsN}根極值`;
+        if (c.kind === 'entryBarDefense') return `${prefix}破進場K棒低/高`;
         if (c.kind === 'stopLoss') return `停損${c.pts}`;
         if (c.kind === 'takeProfit') return `停利${c.pts}`;
         if (c.kind === 'trailingStop') return `移停${c.triggerPts}/${c.distPts}`;
@@ -883,7 +895,7 @@
       function buildFullConfigSummary(cfg) {
         const dirText = cfg.direction === 'short' ? '做空' : '做多';
         const entries = (cfg.entryConditions || []).filter(c => c.enabled !== false).map(c => describeEntryCond(c, cfg.tfMode));
-        const exits = (cfg.exitConditions || []).filter(c => c.enabled !== false).map(describeExitCond);
+        const exits = (cfg.exitConditions || []).filter(c => c.enabled !== false).map(c => describeExitCond(c, cfg.tfMode));
         return `[${dirText}] 進: ${entries.join(' ＋ ') || '無'} ｜ 出: ${exits.join(' / ') || '無'}`;
       }
 
@@ -1526,7 +1538,10 @@
         });
       });
 
-      el('cfgTfMode').addEventListener('change', renderEntryConditions);
+      el('cfgTfMode').addEventListener('change', () => {
+        renderEntryConditions();
+        renderExitConditions();
+      });
       el('btnRunBacktest').addEventListener('click', triggerBacktest);
       el('btnSyncData').addEventListener('click', async () => {
         const btn = el('btnSyncData');
