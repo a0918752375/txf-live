@@ -256,7 +256,8 @@
             </div>
             <div class="flex items-center gap-1.5 flex-wrap">
               <select id="bottomTradeSort" class="ctl-select !w-auto !py-0.5 text-[10.5px] font-semibold text-amber-200">
-                <option value="mddDesc" selected>單筆 MDD 最高排第一</option>
+                <option value="maeDesc" selected>單筆進場浮虧(MAE) 最高排第一</option>
+                <option value="mddDesc">單筆高點回吐(MDD) 最高排第一</option>
                 <option value="lossDesc">單筆虧損最大排第一</option>
                 <option value="winDesc">單筆獲利最高排第一</option>
                 <option value="timeDesc">時間順序（最新優先）</option>
@@ -280,7 +281,8 @@
                   <th class="py-1.5 px-2 text-right">進場價</th>
                   <th class="py-1.5 px-2">出場時間</th>
                   <th class="py-1.5 px-2 text-right">出場價</th>
-                  <th class="py-1.5 px-2 text-right text-sky-300">單筆MDD(點)</th>
+                  <th class="py-1.5 px-2 text-right text-amber-300" title="相對於進場價的最大帳面浮虧點數（實際曾套牢最深點數）">進場浮虧(MAE)</th>
+                  <th class="py-1.5 px-2 text-right text-sky-300" title="持倉期間從最高帳面獲利點回落至最低點的點數（含原本賺的浮盈回吐）">高點回吐(MDD)</th>
                   <th class="py-1.5 px-2 text-right">淨損益(點)</th>
                   <th class="py-1.5 px-2 text-right">淨損益(NT$)</th>
                   <th class="py-1.5 px-2 text-right">持倉K數</th>
@@ -288,7 +290,7 @@
                 </tr>
               </thead>
               <tbody id="bottomTradesTableBody" class="divide-y divide-[#1b273c]">
-                <tr><td colspan="11" class="py-12 text-center text-slate-400">執行回測後，這裡會先列出每一筆交易（預設依單筆 MDD 最高排序），點任一筆再顯示進出場 K 線。</td></tr>
+                <tr><td colspan="12" class="py-12 text-center text-slate-400">執行回測後，這裡會先列出每一筆交易（預設依單筆進場浮虧最高排序），點任一筆再顯示進出場 K 線。</td></tr>
               </tbody>
             </table>
           </div>
@@ -1399,6 +1401,9 @@
         const isWin = tr.netPts >= 0;
         const ptsCls = isWin ? 'text-rose-300 font-bold' : 'text-emerald-300 font-bold';
         const sideCls = tr.side === '多' ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold';
+        const extInfo = (tr.peakPrice != null && tr.troughPrice != null)
+          ? `<span class="text-slate-400">期間極值 <b class="text-slate-200">${tr.peakPrice.toLocaleString()}</b>/<b class="text-slate-200">${tr.troughPrice.toLocaleString()}</b> · 浮虧 <b class="text-amber-300">${(tr.maePts || 0) > 0 ? '-' + tr.maePts : '0'}</b> · 回吐 <b class="text-sky-300">${(tr.mddPts || 0) > 0 ? '-' + tr.mddPts : '0'}</b></span>`
+          : '';
         bar.innerHTML = `
           <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             <span class="${sideCls}">#${tr.id} ${tr.side}單</span>
@@ -1407,6 +1412,7 @@
             <span>出場 <b class="text-slate-100">${tr.exitTime}</b> @ <b class="text-sky-200">${tr.exitPrice.toLocaleString()}</b></span>
             <span class="${ptsCls}">${fmtSignPts(tr.netPts)} (${fmtTwd(tr.netTwd)})</span>
             <span class="text-slate-400">持倉 ${tr.holdBars} 根</span>
+            ${extInfo}
           </div>
           <div class="text-slate-400">出場原因：<span class="text-slate-200">${tr.reason}</span></div>`;
         bar.classList.remove('hidden');
@@ -1496,10 +1502,10 @@
         tbody.innerHTML = '';
         if (!latestResult || !latestResult.trades.length) {
           if (cntEl) cntEl.textContent = '0 筆';
-          tbody.innerHTML = '<tr><td colspan="11" class="py-10 text-center text-slate-400">無成交筆數，請調整左側條件後再執行回測</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="12" class="py-10 text-center text-slate-400">無成交筆數，請調整左側條件後再執行回測</td></tr>';
           return;
         }
-        const sortMode = el('bottomTradeSort')?.value || 'mddDesc';
+        const sortMode = el('bottomTradeSort')?.value || 'maeDesc';
         const fMode = el('bottomTradeFilter')?.value || 'all';
         const rows = latestResult.trades
           .map((t, origIdx) => ({ t, origIdx }))
@@ -1507,6 +1513,7 @@
 
         rows.sort((a, b) => {
           const ta = a.t, tb = b.t;
+          if (sortMode === 'maeDesc') return (tb.maePts || 0) - (ta.maePts || 0) || ta.netPts - tb.netPts;
           if (sortMode === 'mddDesc') return (tb.mddPts || 0) - (ta.mddPts || 0) || ta.netPts - tb.netPts;
           if (sortMode === 'lossDesc') return ta.netPts - tb.netPts;
           if (sortMode === 'winDesc') return tb.netPts - ta.netPts;
@@ -1529,6 +1536,7 @@
             <td class="py-1.5 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
             <td class="py-1.5 px-2 text-slate-300">${t.exitTime}</td>
             <td class="py-1.5 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
+            <td class="py-1.5 px-2 text-right font-semibold text-amber-300">${(t.maePts || 0) > 0 ? '-' + Number(t.maePts).toLocaleString() : '0'}</td>
             <td class="py-1.5 px-2 text-right font-semibold text-sky-300">${(t.mddPts || 0) > 0 ? '-' + Number(t.mddPts).toLocaleString() : '0'}</td>
             <td class="py-1.5 px-2 text-right font-bold ${pnlCls}">${t.netPts >= 0 ? '+' : ''}${t.netPts}</td>
             <td class="py-1.5 px-2 text-right ${pnlCls}">${fmtTwd(t.netTwd)}</td>

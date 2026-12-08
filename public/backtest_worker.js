@@ -636,7 +636,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let entry60BarIdx = -1;
   let entryPrice = 0;
   let bestFavorable = 0;
+  let worstPrice = 0;
   let tradeMddPts = 0;
+  let tradeMaePts = 0;
   let defenseLvl = null;
   let defenseIsHalf = false;
   let defenseLvl60 = null;
@@ -645,6 +647,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let activeSettle = null;
   let pendingEnter = false;
   let pendingSignalBarIdx = -1;
+  let curLoopIdx = -1;
 
   let cumPts = 0, peakPts = 0, maxDdPts = 0;
   let winCount = 0, lossCount = 0, grossWin = 0, grossLoss = 0, totalHold = 0;
@@ -653,15 +656,28 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   const dailyPnls = [];
   let prevDayMtmEq = 0;
 
+  function recordHeldBarExcursion(bar) {
+    if (!bar) return;
+    if (pos === 1 && bar.high > bestFavorable) bestFavorable = bar.high;
+    if (pos === -1 && bar.low < bestFavorable) bestFavorable = bar.low;
+    if (pos === 1 && bar.low < worstPrice) worstPrice = bar.low;
+    if (pos === -1 && bar.high > worstPrice) worstPrice = bar.high;
+    const barDd = pos === 1 ? Math.max(0, bestFavorable - bar.low) : Math.max(0, bar.high - bestFavorable);
+    if (barDd > tradeMddPts) tradeMddPts = barDd;
+    const barMae = pos === 1 ? Math.max(0, entryPrice - bar.low) : Math.max(0, bar.high - entryPrice);
+    if (barMae > tradeMaePts) tradeMaePts = barMae;
+  }
+
   function closeTrade(exitIdx, exitPrice, reason) {
-    if (exitIdx > entryIdx) {
-      const prevBar = execBars[exitIdx - 1];
-      const prevPeak = pos === 1 ? Math.max(bestFavorable, prevBar.high) : Math.min(bestFavorable, prevBar.low);
-      const prevDd = pos === 1 ? Math.max(0, prevPeak - prevBar.low) : Math.max(0, prevBar.high - prevPeak);
-      if (prevDd > tradeMddPts) tradeMddPts = prevDd;
+    if (curLoopIdx >= 0 && exitIdx > curLoopIdx) {
+      recordHeldBarExcursion(execBars[curLoopIdx]);
     }
+    const exitMae = pos === 1 ? Math.max(0, entryPrice - exitPrice) : Math.max(0, exitPrice - entryPrice);
+    if (exitMae > tradeMaePts) tradeMaePts = exitMae;
     const exitDd = pos === 1 ? Math.max(0, bestFavorable - exitPrice) : Math.max(0, exitPrice - bestFavorable);
     if (exitDd > tradeMddPts) tradeMddPts = exitDd;
+    const finalPeak = pos === 1 ? Math.max(bestFavorable, exitPrice) : Math.min(bestFavorable, exitPrice);
+    const finalTrough = pos === 1 ? Math.min(worstPrice, exitPrice) : Math.max(worstPrice, exitPrice);
     const rawPts = pos === 1 ? (exitPrice - entryPrice) : (entryPrice - exitPrice);
     const netPts = rawPts - costPts;
     const netTwd = netPts * pointValue;
@@ -686,9 +702,12 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       exitTime: `${execBars[exitIdx].dateStr} ${execBars[exitIdx].timeStr}`,
       entryPrice: Math.round(entryPrice * 100) / 100,
       exitPrice: Math.round(exitPrice * 100) / 100,
+      peakPrice: Math.round(finalPeak * 100) / 100,
+      troughPrice: Math.round(finalTrough * 100) / 100,
       rawPts: Math.round(rawPts * 100) / 100,
       netPts: Math.round(netPts * 100) / 100,
       netTwd: Math.round(netTwd),
+      maePts: Math.round(tradeMaePts * 10) / 10,
       mddPts: Math.round(tradeMddPts * 10) / 10,
       cumPts: Math.round(cumPts * 100) / 100,
       holdBars,
@@ -702,7 +721,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entry60BarIdx = -1; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
+    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entry60BarIdx = -1; entryPrice = 0; bestFavorable = 0; worstPrice = 0; tradeMddPts = 0; tradeMaePts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
   }
 
   function computeCandleDefenseCandidate(bars, barIdx, cond) {
@@ -785,6 +804,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   }
 
   for (let i = 0; i < n; i++) {
+    curLoopIdx = i;
     const b = execBars[i];
     const idx60 = isDualMtf ? closed60IdxFor5m[i] : -1;
     const isNewClosed60 = isDualMtf && idx60 >= 0 && (i === 0 || idx60 !== closed60IdxFor5m[i - 1]);
@@ -806,7 +826,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       entry60BarIdx = -1;
       entryPrice = b.open;
       bestFavorable = b.open;
+      worstPrice = b.open;
       tradeMddPts = 0;
+      tradeMaePts = 0;
       defenseLvl = null;
       defenseIsHalf = false;
       defenseLvl60 = null;
@@ -823,9 +845,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
 
     // 2. Manage open position against exitConditions list
     if (pos !== 0) {
-      if (pos === 1 && b.high > bestFavorable) bestFavorable = b.high;
-      if (pos === -1 && b.low < bestFavorable) bestFavorable = b.low;
-
+      const barPeak = pos === 1 ? Math.max(bestFavorable, b.high) : Math.min(bestFavorable, b.low);
       let exited = false;
       for (let e = 0; e < activeExit.length && !exited; e++) {
         const ec = activeExit[e];
@@ -860,11 +880,13 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
         } else if (ec.kind === 'trailingStop') {
           const trig = Number(ec.triggerPts) || 0, dist = Number(ec.distPts) || 0;
           if (trig > 0 && dist > 0) {
-            if (pos === 1 && (bestFavorable - entryPrice) >= trig && b.low <= bestFavorable - dist) {
-              closeTrade(i, Math.min(b.open, bestFavorable - dist), '移動停利');
+            if (pos === 1 && (barPeak - entryPrice) >= trig && b.low <= barPeak - dist) {
+              bestFavorable = barPeak;
+              closeTrade(i, Math.min(b.open, barPeak - dist), '移動停利');
               exited = true;
-            } else if (pos === -1 && (entryPrice - bestFavorable) >= trig && b.high >= bestFavorable + dist) {
-              closeTrade(i, Math.max(b.open, bestFavorable + dist), '移動停利');
+            } else if (pos === -1 && (entryPrice - barPeak) >= trig && b.high >= barPeak + dist) {
+              bestFavorable = barPeak;
+              closeTrade(i, Math.max(b.open, barPeak + dist), '移動停利');
               exited = true;
             }
           }
@@ -1150,8 +1172,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       }
 
       if (!exited) {
-        const barDd = pos === 1 ? Math.max(0, bestFavorable - b.low) : Math.max(0, b.high - bestFavorable);
-        if (barDd > tradeMddPts) tradeMddPts = barDd;
+        recordHeldBarExcursion(b);
         maybeUpdateDefenseFromBar(i);
       }
     }
@@ -1180,7 +1201,9 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             entry60BarIdx = -1;
             entryPrice = fillP;
             bestFavorable = fillP;
+            worstPrice = fillP;
             tradeMddPts = 0;
+            tradeMaePts = 0;
             defenseLvl = null;
             defenseIsHalf = false;
             defenseLvl60 = null;
