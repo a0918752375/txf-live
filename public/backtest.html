@@ -364,15 +364,15 @@
       let savedRecords = [];
       let nextCondId = 1;
 
-      // Dynamic condition lists (clean starter: pure 三線多排 + 長紅低/SMA20/停損80 exits)
+      // Dynamic condition lists (all unchecked by default so user picks what they want)
       let entryConditions = [
-        { id: nextCondId++, kind: 'maAlign', enabled: true, tf: 'exec', preset: 'tri123', alignDir: 'bull', maA: 0, maB: 2 },
+        { id: nextCondId++, kind: 'maAlign', enabled: false, tf: 'exec', preset: 'tri123', alignDir: 'bull', maA: 0, maB: 2 },
       ];
       let exitConditions = [
-        { id: nextCondId++, kind: 'longCandleDefense', enabled: true, minBodyPts: 35, trailOnly: true },
-        { id: nextCondId++, kind: 'breakMa', enabled: true, maIdx: 2 },
-        { id: nextCondId++, kind: 'stopLoss', enabled: true, pts: 80 },
-        { id: nextCondId++, kind: 'monthlySettle', enabled: true },
+        { id: nextCondId++, kind: 'longCandleDefense', enabled: false, minBodyPts: 35, trailOnly: true },
+        { id: nextCondId++, kind: 'breakMa', enabled: false, maIdx: 2 },
+        { id: nextCondId++, kind: 'stopLoss', enabled: false, pts: 80 },
+        { id: nextCondId++, kind: 'monthlySettle', enabled: false },
       ];
 
       const chartView = {
@@ -576,9 +576,13 @@
         el('exitCountBadge').textContent = `${activeCnt} / ${exitConditions.length} 項啟用`;
 
         const warnText = '⚠️ 目前僅啟用「固定停損」，沒有任何獲利了結／破線／月結算出場條件！只要一筆進在低點未觸及停損，就會死抱到期末平倉、期間無法再進新單（容易呈現「1 勝抱到期末、其餘全停損」）。請至少勾選「長紅低/長黑高」、「跌破/站上均線」、「第三週三結算」或「停利」之一。';
+        const activeEntryCnt = entryConditions.filter(c => c.enabled !== false).length;
         const hasProfitOrTechExit = activeExits.some(c => c.kind !== 'stopLoss');
         if (warnEl) {
-          if (activeCnt === 0) {
+          if (activeEntryCnt === 0 && activeCnt === 0) {
+            warnEl.textContent = '';
+            warnEl.classList.add('hidden');
+          } else if (activeCnt === 0) {
             warnEl.textContent = '⚠️ 目前未啟用任何出場條件：進場後會一路抱到最後一天才「期末平倉」。';
             warnEl.classList.remove('hidden');
           } else if (!hasProfitOrTechExit) {
@@ -724,7 +728,10 @@
         });
       }
 
-      bindConditionListDelegation(el('entryConditionsList'), () => entryConditions, renderEntryConditions);
+      bindConditionListDelegation(el('entryConditionsList'), () => entryConditions, () => {
+        renderEntryConditions();
+        renderExitConditions();
+      });
       bindConditionListDelegation(el('exitConditionsList'), () => exitConditions, renderExitConditions);
 
       function readConfig() {
@@ -1325,6 +1332,12 @@
       }
 
       function triggerBacktest() {
+        const activeEntries = entryConditions.filter(c => c.enabled !== false);
+        if (!activeEntries.length) {
+          el('statusBarText').textContent = '⚠️ 請先勾選至少 1 項左側「進場條件」，再點右上角「▶ 執行回測」';
+          el('statusBarText').className = 'text-[11px] text-amber-300 tabular';
+          return;
+        }
         const cfg = readConfig();
         reqCounter++;
         if (latestResult && latestResult.chartData) {
@@ -1524,7 +1537,9 @@
       updateSymbolDataNote();
       renderEntryConditions();
       renderExitConditions();
-      triggerBacktest();
+      el('btnAddRecord').disabled = true;
+      el('statusBarText').textContent = '請勾選左側「② 進場條件」與「③ 出場條件」，再點擊右上角「▶ 執行回測」';
+      el('statusBarText').className = 'text-[11px] text-slate-300 tabular';
     })();
   </script>
 </body>
