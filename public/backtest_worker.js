@@ -852,17 +852,29 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       pendingSignalBarIdx = -1;
     }
 
-    // 2. Manage open position against exitConditions list
+    // 2. Manage open position against exitConditions list in chronological phases:
+    //    'open' (start of bar: closed 60m waitClose, past-due settle) -> 'intrabar' (touchPrice/stops) -> 'close' (exec waitClose)
     if (pos !== 0) {
       const barPeak = pos === 1 ? Math.max(bestFavorable, b.high) : Math.min(bestFavorable, b.low);
       let exited = false;
-      for (let e = 0; e < activeExit.length && !exited; e++) {
-        const ec = activeExit[e];
-        const isEcTouch = (ec.triggerMode || cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
-        const use60 = isDualMtf && ec.tf === '60m';
-        const tfTag = use60 ? '[60K]' : '';
-        const tBars = use60 ? bars60 : execBars;
-        const tSmas = use60 ? smas60 : execSmas;
+      for (let p = 0; p < 3 && !exited; p++) {
+        const targetPhase = p === 0 ? 'open' : (p === 1 ? 'intrabar' : 'close');
+        for (let e = 0; e < activeExit.length && !exited; e++) {
+          const ec = activeExit[e];
+          const isEcTouch = (ec.triggerMode || cfg.exitTriggerMode || cfg.triggerMode) === 'touchPrice';
+          const use60 = isDualMtf && ec.tf === '60m';
+          let ecPhase;
+          if (ec.kind === 'stopLoss' || ec.kind === 'takeProfit' || ec.kind === 'trailingStop') {
+            ecPhase = 'intrabar';
+          } else if (ec.kind === 'monthlySettle') {
+            ecPhase = (!isDailyExec && activeSettle && b.ts >= activeSettle.ts) ? 'open' : 'close';
+          } else {
+            ecPhase = isEcTouch ? 'intrabar' : (use60 ? 'open' : 'close');
+          }
+          if (ecPhase !== targetPhase) continue;
+          const tfTag = use60 ? '[60K]' : '';
+          const tBars = use60 ? bars60 : execBars;
+          const tSmas = use60 ? smas60 : execSmas;
 
         if (ec.kind === 'stopLoss') {
           const pts = Number(ec.pts) || 0;
@@ -1169,12 +1181,13 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
               closeTrade(i, b.close, `月結算(${activeSettle.dateStr})`);
               exited = true;
             }
-          } else {
-            const barEndTs = b.ts + tfMinutesExec * 60000;
-            if (barEndTs >= activeSettle.ts) {
-              const fillP = b.ts >= activeSettle.ts ? b.open : b.close;
-              closeTrade(i, fillP, `月結算(${activeSettle.dateStr})`);
-              exited = true;
+            } else {
+              const barEndTs = b.ts + tfMinutesExec * 60000;
+              if (barEndTs >= activeSettle.ts) {
+                const fillP = b.ts >= activeSettle.ts ? b.open : b.close;
+                closeTrade(i, fillP, `月結算(${activeSettle.dateStr})`);
+                exited = true;
+              }
             }
           }
         }
