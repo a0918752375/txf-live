@@ -177,6 +177,7 @@
           <div class="flex flex-wrap gap-1.5">
             <button type="button" class="add-chip add-exit-btn" data-kind="longCandleDefense">🛡️ 長紅低/長黑高</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="breakMa">📉 跌破/站上均線</button>
+            <button type="button" class="add-chip add-exit-btn" data-kind="maSlopeExit">📈 均線上揚/下彎</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="maCrossExit">✂️ 均線反穿</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="breakExtremeN">🕯️ 破前 N 根高低</button>
             <button type="button" class="add-chip add-exit-btn" data-kind="stopLoss">🛑 固定停損</button>
@@ -417,10 +418,12 @@
       }
 
       function createDefaultExitCond(kind) {
+        const isLong = el('cfgDirection').value !== 'short';
         const base = { id: nextCondId++, kind, enabled: true };
         switch (kind) {
           case 'longCandleDefense': return { ...base, minBodyPts: 35, trailOnly: true };
           case 'breakMa': return { ...base, maIdx: 2 };
+          case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1 };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2 };
           case 'breakExtremeN': return { ...base, barsN: 3 };
           case 'stopLoss': return { ...base, pts: 80 };
@@ -616,6 +619,19 @@
                 <span class="text-[11px] font-bold text-sky-300 shrink-0">📉 跌破/站上</span>
                 <select data-field="maIdx" class="ctl-select !w-24 text-[11px]">${smaOptsHtml(c.maIdx)}</select>
               </div>`;
+          } else if (c.kind === 'maSlopeExit') {
+            bodyHtml = `
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-bold text-sky-300 shrink-0">📈 均線</span>
+                <select data-field="maIdx" class="ctl-select !w-24 text-[11px]">${smaOptsHtml(c.maIdx)}</select>
+                <select data-field="dir" class="ctl-select !w-20 text-[11px] ${c.dir === 'up' ? 'text-rose-300' : 'text-emerald-300'}">
+                  <option value="down" ${c.dir !== 'up' ? 'selected' : ''}>↘ 下彎</option>
+                  <option value="up" ${c.dir === 'up' ? 'selected' : ''}>↗ 上揚</option>
+                </select>
+                <span class="text-[10px] text-slate-400 flex items-center gap-1" title="與前 N 根的均線數值比對">比前
+                  <input data-field="lookback" type="number" min="1" max="30" value="${c.lookback || 1}" class="ctl-input !w-11 !py-0.5 text-center tabular" />根
+                </span>
+              </div>`;
           } else if (c.kind === 'maCrossExit') {
             bodyHtml = `
               <div class="flex flex-wrap items-center gap-1">
@@ -796,6 +812,7 @@
       function describeExitCond(c) {
         if (c.kind === 'longCandleDefense') return `長紅低/黑高(≥${c.minBodyPts})`;
         if (c.kind === 'breakMa') return `破SMA${SMA_PERIODS[c.maIdx]}`;
+        if (c.kind === 'maSlopeExit') return `SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})`;
         if (c.kind === 'maCrossExit') return `${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}`;
         if (c.kind === 'breakExtremeN') return `破前${c.barsN}根極值`;
         if (c.kind === 'stopLoss') return `停損${c.pts}`;

@@ -769,6 +769,42 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
               }
             }
           }
+        } else if (ec.kind === 'maSlopeExit') {
+          const mIdx = Math.max(0, Math.min(4, Number(ec.maIdx) || 0));
+          const per = SMA_PERIODS[mIdx];
+          const dir = ec.dir === 'up' ? 'up' : 'down';
+          const lb = Math.max(1, Number(ec.lookback) || 1);
+          if (i >= lb) {
+            if (isExitTouch) {
+              const past = execSmas[mIdx][i - lb];
+              const sp = prevSumCloses(execBars, i, per);
+              if (Number.isFinite(past) && Number.isFinite(sp)) {
+                const pSlope = per * past - sp;
+                if (dir === 'down') {
+                  const trigLvl = Math.round((pSlope - 0.01) * 100) / 100;
+                  if (b.low <= trigLvl) {
+                    closeTrade(i, Math.min(b.open, trigLvl), `SMA${per}觸下彎`);
+                    exited = true;
+                  }
+                } else {
+                  const trigLvl = Math.round((pSlope + 0.01) * 100) / 100;
+                  if (b.high >= trigLvl) {
+                    closeTrade(i, Math.max(b.open, trigLvl), `SMA${per}觸上揚`);
+                    exited = true;
+                  }
+                }
+              }
+            } else if (i < n - 1) {
+              const cur = execSmas[mIdx][i], past = execSmas[mIdx][i - lb];
+              if (Number.isFinite(cur) && Number.isFinite(past)) {
+                const hit = dir === 'up' ? cur > past : cur < past;
+                if (hit) {
+                  closeTrade(i + 1, execBars[i + 1].open, `SMA${per}${dir === 'up' ? '上揚' : '下彎'}`);
+                  exited = true;
+                }
+              }
+            }
+          }
         } else if (ec.kind === 'monthlySettle' && activeSettle) {
           if (isDailyExec) {
             if (b.dateStr >= activeSettle.dateStr) {
