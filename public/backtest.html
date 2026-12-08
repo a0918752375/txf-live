@@ -468,7 +468,7 @@
           case 'maSlopeExit': return { ...base, maIdx: 0, dir: isLong ? 'down' : 'up', lookback: 1, triggerMode: 'waitClose' };
           case 'maCrossExit': return { ...base, fastIdx: 0, slowIdx: 2, triggerMode: 'waitClose' };
           case 'breakExtremeN': return { ...base, barsN: 3, triggerMode: 'waitClose' };
-          case 'entryBarDefense': return { ...base, triggerMode: 'waitClose' };
+          case 'entryBarDefense': return { ...base, prMode: 'any', prLookback: 20, prVal: 70, defenseAction: 'lowHigh', triggerMode: 'waitClose' };
           case 'stopLoss': return { ...base, pts: 80 };
           case 'takeProfit': return { ...base, pts: 150 };
           case 'trailingStop': return { ...base, triggerPts: 100, distPts: 40 };
@@ -553,7 +553,8 @@
                 <select data-field="maIdx" class="ctl-select !w-24 text-[11px]">${smaOptsHtml(c.maIdx)}</select>
               </div>`;
           } else if (c.kind === 'candlePattern') {
-            const isPr = (c.relMode || ((c.relMult || 0) > 0 && !(c.relPr > 0) ? 'mult' : 'pr')) === 'pr';
+            const relMode = c.relMode || ((c.relMult || 0) > 0 && !(c.relPr > 0) ? 'mult' : 'pr');
+            const isPrMode = relMode === 'pr' || relMode === 'prLt';
             bodyHtml = `
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-1.5">
@@ -572,11 +573,12 @@
                   <input data-field="relLookback" type="number" min="3" max="120" value="${c.relLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
                   <span>根</span>
                   <select data-field="relMode" class="ctl-select !w-auto !py-0.5 text-[10.5px] text-sky-200">
-                    <option value="pr" ${isPr ? 'selected' : ''}>PR ≥</option>
-                    <option value="mult" ${!isPr ? 'selected' : ''}>均值倍數 ≥</option>
+                    <option value="pr" ${relMode === 'pr' ? 'selected' : ''}>PR ≥</option>
+                    <option value="prLt" ${relMode === 'prLt' ? 'selected' : ''}>PR &lt;</option>
+                    <option value="mult" ${relMode === 'mult' ? 'selected' : ''}>均值倍數 ≥</option>
                   </select>
-                  ${isPr ? `
-                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：70 代表實體需贏過近 N 根中至少 70% 的 K 棒（PR70）；0=不限" />
+                  ${isPrMode ? `
+                    <input data-field="relPr" type="number" min="0" max="100" step="5" value="${c.relPr || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" title="例：70 代表 PR70；設為 0 表示不限" />
                     <span>(0=不限)</span>
                   ` : `
                     <input data-field="relMult" type="number" min="0" max="10" step="0.1" value="${c.relMult || 0}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
@@ -741,10 +743,33 @@
                 <span class="text-[11px] text-slate-300">根極值（多破低/空過高）</span>
               </div>`;
           } else if (c.kind === 'entryBarDefense') {
+            const prMode = c.prMode || 'any';
+            const defAct = c.defenseAction || 'lowHigh';
             bodyHtml = `
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[11px] font-bold text-amber-300">📍 破進場K棒低／高點</span>
-                <span class="text-[10.5px] text-slate-400">做多破進場K棒低點／做空過進場K棒高點</span>
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-bold text-amber-300">📍 破進場K棒低／高點</div>
+                <div class="flex flex-wrap items-center gap-1 text-[10.5px] text-slate-300 pl-0.5">
+                  <span class="text-slate-400">條件</span>
+                  <select data-field="prMode" class="ctl-select !w-auto !py-0.5 text-[10.5px] text-sky-200">
+                    <option value="any" ${prMode === 'any' ? 'selected' : ''}>不限（所有進場K）</option>
+                    <option value="ge" ${prMode === 'ge' ? 'selected' : ''}>近N根 PR ≥</option>
+                    <option value="lt" ${prMode === 'lt' ? 'selected' : ''}>近N根 PR &lt;</option>
+                  </select>
+                  ${prMode !== 'any' ? `
+                    <span class="text-slate-400">近</span>
+                    <input data-field="prLookback" type="number" min="3" max="120" value="${c.prLookback || 20}" class="ctl-input !w-11 !py-0.5 text-center tabular" />
+                    <span class="text-slate-400">根 PR ${prMode === 'ge' ? '≥' : '&lt;'}</span>
+                    <input data-field="prVal" type="number" min="1" max="100" step="5" value="${c.prVal ?? 70}" class="ctl-input !w-12 !py-0.5 text-center tabular" />
+                  ` : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[10.5px] pl-0.5">
+                  <span class="text-slate-400 shrink-0">動作</span>
+                  <select data-field="defenseAction" class="ctl-select !w-auto !py-0.5 text-[10.5px] text-rose-200">
+                    <option value="lowHigh" ${defAct === 'lowHigh' ? 'selected' : ''}>破低／過高點出場</option>
+                    <option value="half" ${defAct === 'half' ? 'selected' : ''}>破一半 (高+低)÷2 出場</option>
+                    <option value="open" ${defAct === 'open' ? 'selected' : ''}>破進場K開盤價出場</option>
+                  </select>
+                </div>
               </div>`;
           } else if (c.kind === 'stopLoss') {
             bodyHtml = `
@@ -813,7 +838,7 @@
             item[field] = Number(e.target.value);
           } else {
             item[field] = e.target.value;
-            if (field === 'preset' || field === 'alignDir' || field === 'sizeMode' || field === 'relMode' || field === 'triggerMode') renderFn();
+            if (field === 'preset' || field === 'alignDir' || field === 'sizeMode' || field === 'relMode' || field === 'triggerMode' || field === 'prMode') renderFn();
           }
         });
         listEl.addEventListener('click', (e) => {
@@ -912,6 +937,7 @@
           const relMode = c.relMode || ((c.relMult || 0) > 0 && !(c.relPr > 0) ? 'mult' : 'pr');
           let rel = '';
           if (relMode === 'pr' && (c.relPr || 0) > 0) rel = `近${c.relLookback || 20}PR≥${c.relPr}`;
+          else if (relMode === 'prLt' && (c.relPr || 0) > 0) rel = `近${c.relLookback || 20}PR<${c.relPr}`;
           else if (relMode === 'mult' && (c.relMult || 0) > 0) rel = `≥近${c.relLookback || 20}均值${c.relMult}倍`;
           else if ((c.minBodyPts || 0) > 0) rel = `≥${c.minBodyPts}點`;
           return `${prefix}${col}${rel}`;
@@ -934,7 +960,12 @@
         if (c.kind === 'maSlopeExit') return `${prefix}SMA${SMA_PERIODS[c.maIdx]}${c.dir === 'up' ? '↗上揚' : '↘下彎'}(前${c.lookback || 1})${tTag}`;
         if (c.kind === 'maCrossExit') return `${prefix}${SMA_PERIODS[c.fastIdx]}反穿${SMA_PERIODS[c.slowIdx]}${tTag}`;
         if (c.kind === 'breakExtremeN') return `${prefix}破前${c.barsN}根極值${tTag}`;
-        if (c.kind === 'entryBarDefense') return `${prefix}破進場K棒低/高${tTag}`;
+        if (c.kind === 'entryBarDefense') {
+          const pm = c.prMode || 'any';
+          const prTxt = pm === 'ge' ? `[近${c.prLookback || 20}PR≥${c.prVal ?? 70}]` : (pm === 'lt' ? `[近${c.prLookback || 20}PR<${c.prVal ?? 70}]` : '');
+          const actTxt = c.defenseAction === 'half' ? '一半' : (c.defenseAction === 'open' ? '開盤' : '低/高');
+          return `${prefix}${prTxt}破進場K${actTxt}${tTag}`;
+        }
         if (c.kind === 'stopLoss') return `停損${c.pts}`;
         if (c.kind === 'takeProfit') return `停利${c.pts}`;
         if (c.kind === 'trailingStop') return `移停${c.triggerPts}/${c.distPts}`;

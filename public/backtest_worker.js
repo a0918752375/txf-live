@@ -352,10 +352,13 @@ function evalSingleEntryClose(bars, smas, idx, cond, isLong) {
       if (cond.minBodyPts > 0 && absBody < Number(cond.minBodyPts)) return false;
       if (cond.minBodyPct > 0 && (absBody / range) * 100 < Number(cond.minBodyPct)) return false;
       const relMode = cond.relMode || ((cond.relMult || 0) > 0 && !(cond.relPr > 0) ? 'mult' : 'pr');
-      const hasRel = relMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
+      const isLt = relMode === 'prLt';
+      const thMode = isLt ? 'pr' : relMode;
+      const hasRel = thMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
       if (hasRel) {
-        const th = resolveRelativeBodyThreshold(bars, idx, relMode, cond.relLookback || 20, cond.relPr, cond.relMult);
-        if (!Number.isFinite(th) || absBody < Math.max(0.01, th)) return false;
+        const th = resolveRelativeBodyThreshold(bars, idx, thMode, cond.relLookback || 20, cond.relPr, cond.relMult);
+        if (!Number.isFinite(th)) return false;
+        if (isLt ? !(absBody < Math.max(0.01, th)) : !(absBody >= Math.max(0.01, th))) return false;
       }
       return true;
     }
@@ -437,17 +440,32 @@ function evalExecEntryIntrabar(bars, smas, i, execConds, isLong) {
     } else if (cond.kind === 'candlePattern') {
       let reqPts = Math.max(0.01, Number(cond.minBodyPts) || 0);
       const relMode = cond.relMode || ((cond.relMult || 0) > 0 && !(cond.relPr > 0) ? 'mult' : 'pr');
-      const hasRel = relMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
+      const isLt = relMode === 'prLt';
+      const thMode = isLt ? 'pr' : relMode;
+      const hasRel = thMode === 'pr' ? (cond.relPr || 0) > 0 : (cond.relMult || 0) > 0;
+      let maxPtsCap = Infinity;
       if (hasRel) {
-        const th = resolveRelativeBodyThreshold(bars, i, relMode, cond.relLookback || 20, cond.relPr, cond.relMult);
+        const th = resolveRelativeBodyThreshold(bars, i, thMode, cond.relLookback || 20, cond.relPr, cond.relMult);
         if (!Number.isFinite(th)) return null;
-        reqPts = Math.max(reqPts, th);
+        if (isLt) maxPtsCap = Math.max(0, th - 0.01);
+        else reqPts = Math.max(reqPts, th);
       }
-      if (cond.color === 'red') reqMinP = Math.max(reqMinP, b.open + reqPts);
-      else if (cond.color === 'black') reqMaxP = Math.min(reqMaxP, b.open - reqPts);
-      else if (reqPts > 0.01) {
-        if (isLong) reqMinP = Math.max(reqMinP, b.open + reqPts);
-        else reqMaxP = Math.min(reqMaxP, b.open - reqPts);
+      if (maxPtsCap < reqPts) return null;
+      if (cond.color === 'red') {
+        reqMinP = Math.max(reqMinP, b.open + reqPts);
+        if (Number.isFinite(maxPtsCap)) reqMaxP = Math.min(reqMaxP, b.open + maxPtsCap);
+      } else if (cond.color === 'black') {
+        reqMaxP = Math.min(reqMaxP, b.open - reqPts);
+        if (Number.isFinite(maxPtsCap)) reqMinP = Math.max(reqMinP, b.open - maxPtsCap);
+      } else {
+        if (reqPts > 0.01) {
+          if (isLong) reqMinP = Math.max(reqMinP, b.open + reqPts);
+          else reqMaxP = Math.min(reqMaxP, b.open - reqPts);
+        }
+        if (Number.isFinite(maxPtsCap)) {
+          reqMinP = Math.max(reqMinP, b.open - maxPtsCap);
+          reqMaxP = Math.min(reqMaxP, b.open + maxPtsCap);
+        }
       }
     } else if (cond.kind === 'breakoutN') {
       const nBars = Math.max(1, Number(cond.barsN) || 5);
@@ -615,6 +633,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
   let entryIdx = -1;
   let entry60BucketTs = 0;
   let entry60Bar = null;
+  let entry60BarIdx = -1;
   let entryPrice = 0;
   let bestFavorable = 0;
   let tradeMddPts = 0;
@@ -683,7 +702,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       ddPts: Math.round(ddPts * 100) / 100,
     });
 
-    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
+    pos = 0; entryIdx = -1; entry60BucketTs = 0; entry60Bar = null; entry60BarIdx = -1; entryPrice = 0; bestFavorable = 0; tradeMddPts = 0; defenseLvl = null; defenseIsHalf = false; defenseLvl60 = null; defense60IsHalf = false; defenseHistory = []; activeSettle = null;
   }
 
   function computeCandleDefenseCandidate(bars, barIdx, cond) {
@@ -740,13 +759,41 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
     }
   }
 
+  function resolveEntryBarDefenseTarget(bars, ebIdx, ec) {
+    if (!bars || ebIdx < 0 || ebIdx >= bars.length) return null;
+    const eb = bars[ebIdx];
+    const prMode = ec.prMode || 'any';
+    if (prMode === 'ge' || prMode === 'lt') {
+      const pct = Number(ec.prVal ?? 70);
+      if (pct > 0) {
+        const th = prevBodyQuantile(bars, ebIdx, ec.prLookback || 20, pct);
+        if (!Number.isFinite(th)) return null;
+        const absBody = Math.abs(eb.close - eb.open);
+        const cut = Math.max(0.01, th);
+        if (prMode === 'ge' && !(absBody >= cut)) return null;
+        if (prMode === 'lt' && !(absBody < cut)) return null;
+      }
+    }
+    const act = ec.defenseAction || 'lowHigh';
+    if (act === 'half') {
+      return { lvl: Math.round(((eb.high + eb.low) / 2) * 100) / 100, tag: '半' };
+    }
+    if (act === 'open') {
+      return { lvl: eb.open, tag: '開' };
+    }
+    return { lvl: pos === 1 ? eb.low : eb.high, tag: pos === 1 ? '低' : '高' };
+  }
+
   for (let i = 0; i < n; i++) {
     const b = execBars[i];
     const idx60 = isDualMtf ? closed60IdxFor5m[i] : -1;
     const isNewClosed60 = isDualMtf && idx60 >= 0 && (i === 0 || idx60 !== closed60IdxFor5m[i - 1]);
 
     if (pos !== 0 && isNewClosed60) {
-      if (bars60[idx60].ts === entry60BucketTs) entry60Bar = bars60[idx60];
+      if (bars60[idx60].ts === entry60BucketTs) {
+        entry60Bar = bars60[idx60];
+        entry60BarIdx = idx60;
+      }
       maybeUpdateDefense60FromBar(idx60);
     }
 
@@ -756,6 +803,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
       entryIdx = i;
       entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
       entry60Bar = null;
+      entry60BarIdx = -1;
       entryPrice = b.open;
       bestFavorable = b.open;
       tradeMddPts = 0;
@@ -1037,45 +1085,50 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
           }
         } else if (ec.kind === 'entryBarDefense') {
           if (use60) {
-            if (entry60Bar) {
-              const lvl60 = pos === 1 ? entry60Bar.low : entry60Bar.high;
-              if (isEcTouch) {
-                if (pos === 1 && b.low <= lvl60) {
-                  closeTrade(i, Math.min(b.open, lvl60), `${tfTag}觸破進場K低(${lvl60})`);
-                  exited = true;
-                } else if (pos === -1 && b.high >= lvl60) {
-                  closeTrade(i, Math.max(b.open, lvl60), `${tfTag}觸過進場K高(${lvl60})`);
-                  exited = true;
-                }
-              } else if (isNewClosed60 && bars60[idx60].ts > entry60BucketTs) {
-                const cb = bars60[idx60];
-                if (pos === 1 && cb.close < lvl60) {
-                  closeTrade(i, b.open, `${tfTag}收破進場K低(${lvl60})`);
-                  exited = true;
-                } else if (pos === -1 && cb.close > lvl60) {
-                  closeTrade(i, b.open, `${tfTag}收過進場K高(${lvl60})`);
-                  exited = true;
+            if (entry60Bar && entry60BarIdx >= 0) {
+              const tgt = resolveEntryBarDefenseTarget(bars60, entry60BarIdx, ec);
+              if (tgt) {
+                const { lvl, tag } = tgt;
+                if (isEcTouch) {
+                  if (pos === 1 && b.low <= lvl) {
+                    closeTrade(i, Math.min(b.open, lvl), `${tfTag}觸破進場K${tag}(${lvl})`);
+                    exited = true;
+                  } else if (pos === -1 && b.high >= lvl) {
+                    closeTrade(i, Math.max(b.open, lvl), `${tfTag}觸過進場K${tag}(${lvl})`);
+                    exited = true;
+                  }
+                } else if (isNewClosed60 && bars60[idx60].ts > entry60BucketTs) {
+                  const cb = bars60[idx60];
+                  if (pos === 1 && cb.close < lvl) {
+                    closeTrade(i, b.open, `${tfTag}收破進場K${tag}(${lvl})`);
+                    exited = true;
+                  } else if (pos === -1 && cb.close > lvl) {
+                    closeTrade(i, b.open, `${tfTag}收過進場K${tag}(${lvl})`);
+                    exited = true;
+                  }
                 }
               }
             }
           } else if (entryIdx >= 0 && i > entryIdx) {
-            const eb = execBars[entryIdx];
-            const lvl = pos === 1 ? eb.low : eb.high;
-            if (isEcTouch) {
-              if (pos === 1 && b.low <= lvl) {
-                closeTrade(i, Math.min(b.open, lvl), `觸破進場K低(${lvl})`);
-                exited = true;
-              } else if (pos === -1 && b.high >= lvl) {
-                closeTrade(i, Math.max(b.open, lvl), `觸過進場K高(${lvl})`);
-                exited = true;
-              }
-            } else if (i < n - 1) {
-              if (pos === 1 && b.close < lvl) {
-                closeTrade(i + 1, execBars[i + 1].open, `收破進場K低(${lvl})`);
-                exited = true;
-              } else if (pos === -1 && b.close > lvl) {
-                closeTrade(i + 1, execBars[i + 1].open, `收過進場K高(${lvl})`);
-                exited = true;
+            const tgt = resolveEntryBarDefenseTarget(execBars, entryIdx, ec);
+            if (tgt) {
+              const { lvl, tag } = tgt;
+              if (isEcTouch) {
+                if (pos === 1 && b.low <= lvl) {
+                  closeTrade(i, Math.min(b.open, lvl), `觸破進場K${tag}(${lvl})`);
+                  exited = true;
+                } else if (pos === -1 && b.high >= lvl) {
+                  closeTrade(i, Math.max(b.open, lvl), `觸過進場K${tag}(${lvl})`);
+                  exited = true;
+                }
+              } else if (i < n - 1) {
+                if (pos === 1 && b.close < lvl) {
+                  closeTrade(i + 1, execBars[i + 1].open, `收破進場K${tag}(${lvl})`);
+                  exited = true;
+                } else if (pos === -1 && b.close > lvl) {
+                  closeTrade(i + 1, execBars[i + 1].open, `收過進場K${tag}(${lvl})`);
+                  exited = true;
+                }
               }
             }
           }
@@ -1124,6 +1177,7 @@ function runBacktestEngine(execBars, execSmas, bars60, smas60, cfg) {
             entryIdx = i;
             entry60BucketTs = isDualMtf ? Math.floor(b.ts / 3600000) * 3600000 : 0;
             entry60Bar = null;
+            entry60BarIdx = -1;
             entryPrice = fillP;
             bestFavorable = fillP;
             tradeMddPts = 0;
